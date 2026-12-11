@@ -5,6 +5,7 @@ import { DatePipe } from '@angular/common';
 import { WorkflowService } from '../../core/services/workflow.service';
 import { Onboarding } from '../../core/models/workflow.model';
 import { MoneyPipe } from '../sales/shared/sales-format';
+import { KickoffPanelComponent } from '../sales/workspace/kickoff.component';
 
 const ACCESS = [
   { key: 'unknown', label: 'Not asked yet' }, { key: 'client_has', label: 'Client has access' }, { key: 'we_have', label: 'We have access' },
@@ -26,7 +27,7 @@ const CHECKS = [
 @Component({
   selector: 'app-onboarding',
   standalone: true,
-  imports: [FormsModule, RouterLink, DatePipe, MoneyPipe],
+  imports: [FormsModule, RouterLink, DatePipe, MoneyPipe, KickoffPanelComponent],
   template: `
     <div class="page onboarding">
       <a routerLink="/app/my-work" class="back-link">← My Work</a>
@@ -95,6 +96,10 @@ const CHECKS = [
             </section>
           }
         </div>
+
+        <!-- Hides itself unless this client used the online kickoff (ADR 0018). -->
+        <app-kickoff-panel class="card block kickoff-block" [opportunityId]="o.opportunityId" [canInvite]="false" [onlyIfSubmitted]="true"
+                           heading="From the client’s online kickoff" />
       }
     </div>
   `,
@@ -117,6 +122,7 @@ const CHECKS = [
     .hint { font-size: .75rem; color: var(--text-muted); margin: 0; }
     .actions { display: flex; justify-content: flex-end; gap: 8px; }
     .saved { color: var(--success); font-size: .8rem; margin: 0; }
+    .kickoff-block { display: block; margin-top: 16px; }
   `],
 })
 export class OnboardingComponent implements OnInit, OnDestroy {

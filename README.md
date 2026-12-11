@@ -64,6 +64,9 @@ See `.env.example` for the full list with comments. Notable ones beyond the basi
 | `SESSION_COOKIE_SECURE` | Force `false` only for local HTTP dev; must be `true` (default in production) once served over HTTPS. |
 | `EMAIL_PROVIDER` | `console` (default, dev-mode — logs invite/reset links to the server console) or `none`. No real email provider is wired up yet. |
 | `DB_TEST_NAME` | Database name used by `NODE_ENV=test` (defaults to `<DB_NAME>_test`). |
+| `KICKOFF_SITE_URL` | The marketing site hosting `/get-started/` (online project kickoff). Unset in production = kickoff unavailable. |
+| `KICKOFF_ALLOWED_ORIGINS` | Extra origins allowed to call the public kickoff API (comma-separated). |
+| `KICKOFF_SERVICE_PLAN_KEY` | Service plan charged at kickoff (default `starter_website`); must be monthly and mapped to a matching Stripe price. |
 
 ## Database and migrations
 
@@ -99,6 +102,12 @@ Login issues a short-lived (15 min default) JWT access token, held only in memor
 ## Impersonation ("View As Client")
 
 Agency administrators can view the app as a client member for support purposes, from **Administration → View As Client**. It requires a typed reason, is fully audited (start and end), cannot be used to change the impersonated user's password, and is exited via the persistent banner shown while active.
+
+## Online project kickoff
+
+The marketing site's `/get-started/` page (repo `platform-frontend`) runs on Leadzaro's public kickoff API (`/api/v1/public/kickoffs`, ADR 0018): a lead submits their intake and files, pays the first month through Stripe Checkout, and can return later through an emailed, expiring link — no account. Each kickoff becomes a normal lead; paid self-serve kickoffs go to **Team work → Approvals**. The team sees everything on the lead's **Kickoff** tab (where a personalized kickoff link can also be created) and on the onboarding page.
+
+To try it locally: set `STRIPE_PROVIDER=mock`, run this API on :3000 and the marketing site with `ng serve --port 4300`; the review step then offers a clearly-labeled development checkout instead of Stripe. Production checklist: `KICKOFF_SITE_URL` (https), `KICKOFF_ALLOWED_ORIGINS`, the `starter_website` plan mapped to the live $99/month Stripe price, `STORAGE_PROVIDER=live`, SMTP, and the Stripe webhook (already required for payments).
 
 ## Running tests
 

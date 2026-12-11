@@ -26,6 +26,7 @@ const introEmail = require('./introEmailService');
 const qualification = require('./qualificationService');
 const closing = require('./closingService');
 const onboarding = require('./onboardingService');
+const kickoff = require('../kickoff/kickoffService');
 const workSessions = require('./workSessionService');
 const teamWork = require('./teamWorkService');
 const myWork = require('./myWorkService');
@@ -254,6 +255,12 @@ const onboard = requirePermission('clients.onboard');
 router.get('/onboarding/:id', onboard, handle((ctx, req) => onboarding.getOnboarding(ctx, req.params.id)));
 router.put('/onboarding/:id', onboard, handle((ctx, req) => onboarding.save(ctx, req.params.id, req.body || {})));
 router.post('/onboarding/:id/complete', onboard, handle((ctx, req) => onboarding.save(ctx, req.params.id, req.body || {}, { complete: true })));
+
+// Online project kickoff (ADR 0018): the client's own intake, files, and
+// payment and project status, plus a personalized kickoff link for a lead.
+router.get('/leads/:id/kickoff', requireAnyPermission(['leads.read', 'clients.onboard']), handle((ctx, req) => kickoff.adminView(ctx, req.params.id)));
+router.post('/leads/:id/kickoff-invitation', pay, handle((ctx, req) => kickoff.createInvitation(ctx, req.params.id)));
+router.put('/leads/:id/kickoff/work-status', requireAnyPermission(['clients.onboard', 'sales.approve_close']), handle((ctx, req) => kickoff.setWorkStatus(ctx, req.params.id, req.body?.workStatus)));
 
 // Work time: each person's own timer; reviewers see everyone's.
 router.get('/time/current', handle((ctx) => workSessions.current(ctx)));

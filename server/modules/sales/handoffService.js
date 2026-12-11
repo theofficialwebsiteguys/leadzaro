@@ -46,11 +46,15 @@ async function buildInitialData(opportunity) {
   const manager = opportunity.clientManagerUserId ? await User.findByPk(opportunity.clientManagerUserId, { attributes: ['id', 'name'] }) : null;
   const sources = opportunity.research?.sources || {};
   const proposal = opportunity.proposal || null;
+  // What the client told us themselves in the online kickoff (ADR 0018), if they used it.
+  // eslint-disable-next-line global-require
+  const kickoff = await require('../kickoff/kickoffService').handoffDetails(opportunity.id);
+  const website = organization.website || kickoff?.website || null;
 
   return {
     businessName: organization.name,
-    website: organization.website || null,
-    domain: registrableDomain(organization.website),
+    website,
+    domain: registrableDomain(website),
     phone: organization.phone || null,
     email: organization.email || null,
     address: {
@@ -88,20 +92,20 @@ async function buildInitialData(opportunity) {
     approvalException: opportunity.closingException || null,
     clientManagerUserId: manager?.id || null,
     clientManagerName: manager?.name || null,
-    requirements: '',
-    missingInfo: '',
+    requirements: kickoff?.requirements || '',
+    missingInfo: kickoff?.missingInfo || '',
     targetDates: { kickoff: null, launch: null },
     registrarAccess: 'unknown',
     hostingAccess: 'unknown',
     // Profiles found while qualifying carry over to onboarding.
     socialLinks: {
-      facebook: organization.facebookUrl || '',
-      instagram: (organization.socialLinks || []).find((s) => s.platform === 'instagram')?.url || '',
-      linkedin: (organization.socialLinks || []).find((s) => s.platform === 'linkedin')?.url || '',
-      google: sources.google?.url || '',
+      facebook: organization.facebookUrl || kickoff?.socialLinks.facebook || '',
+      instagram: (organization.socialLinks || []).find((s) => s.platform === 'instagram')?.url || kickoff?.socialLinks.instagram || '',
+      linkedin: (organization.socialLinks || []).find((s) => s.platform === 'linkedin')?.url || kickoff?.socialLinks.linkedin || '',
+      google: sources.google?.url || kickoff?.socialLinks.google || '',
     },
     checklist: {
-      logo: false, photos: false, content: false, businessInfo: false, extraContacts: false,
+      logo: Boolean(kickoff?.checklist.logo), photos: Boolean(kickoff?.checklist.photos), content: Boolean(kickoff?.checklist.content), businessInfo: false, extraContacts: false,
     },
     ownerUserId: ownerUser?.id || null,
     ownerName: ownerUser?.name || null,

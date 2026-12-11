@@ -31,6 +31,13 @@ const {
 
 const STRIPE_ID_FIELDS = ['stripeCheckoutSessionId', 'stripePaymentIntentId', 'stripeInvoiceId'];
 
+// An online kickoff (ADR 0018) mirrors these payment facts for the client's
+// page. Required lazily (the kickoff module builds on this one); never throws.
+function syncKickoff(opportunityId) {
+  // eslint-disable-next-line global-require
+  return require('../kickoff/kickoffPaymentSync').syncForOpportunity(opportunityId);
+}
+
 function idOf(value) {
   if (!value) return null;
   return typeof value === 'string' ? value : value.id || null;
@@ -230,6 +237,7 @@ async function recordStripePayment({
   const result = await require('./closingService').afterInitialPayment({
     opportunityId: oppId, payment, request, stripeSubscriptionId, source, webhookEventId,
   });
+  await syncKickoff(oppId);
   return { recorded: true, kind: 'initial', ...result };
 }
 
@@ -241,11 +249,13 @@ async function handleCheckoutSession(session, { webhookEventId = null, source = 
 
   if (session.payment_status === 'no_payment_required') {
     if (request && request.status !== 'paid') await request.update({ status: 'completed_no_payment', stripeSubscriptionId: idOf(session.subscription), stripeCustomerId: idOf(session.customer) });
+    await syncKickoff(request?.opportunityId);
     return { ignored: true, reason: 'No payment was required (trial or $0) — the deal stays in Awaiting Payment' };
   }
   if (session.payment_status !== 'paid') {
     // e.g. bank debits: money is not in yet; async_payment_succeeded follows.
     if (request && !['paid', 'processing'].includes(request.status)) await request.update({ status: 'processing', stripeCustomerId: idOf(session.customer) });
+    await syncKickoff(request?.opportunityId);
     return { ignored: true, reason: 'Payment is still processing' };
   }
 
@@ -272,12 +282,14 @@ async function handleCheckoutSession(session, { webhookEventId = null, source = 
 async function handleCheckoutFailed(session) {
   const request = await findRequest({ metadata: session.metadata || {}, checkoutSessionId: session.id, paymentLinkId: idOf(session.payment_link) });
   if (request && request.status !== 'paid') await request.update({ status: 'failed', lastError: 'The customer’s payment failed' });
+  await syncKickoff(request?.opportunityId);
   return { updated: Boolean(request) };
 }
 
 async function handleCheckoutExpired(session) {
   const request = await PaymentLinkRequest.findOne({ where: { stripeCheckoutSessionId: session.id } });
   if (request && ['created', 'sent', 'processing'].includes(request.status)) await request.update({ status: 'expired' });
+  await syncKickoff(request?.opportunityId);
   return { updated: Boolean(request) };
 }
 
@@ -377,6 +389,7 @@ async function handleInvoiceFailed(invoice) {
   const request = await findRequest({ metadata: invoiceMetadata(invoice) });
   if (request && request.status !== 'paid' && invoice.billing_reason === 'subscription_create') {
     await request.update({ status: 'failed', lastError: 'The first payment failed' });
+    await syncKickoff(request.opportunityId);
   }
   if (!subscription && !request) return { ignored: true, reason: 'Invoice for a subscription not managed in Leadzaro' };
   return { updated: true };
@@ -509,6 +522,7 @@ async function recordManualPayment(ctx, opportunityId, input) {
     result = await require('./closingService').afterInitialPayment({
       opportunityId, payment, source: 'manual', actorUserId: ctx.userId,
     });
+    await syncKickoff(opportunityId);
   }
   return { payment, ...result };
 }

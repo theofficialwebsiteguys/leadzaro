@@ -93,6 +93,79 @@ const discoveryLimiter = rateLimit({
   message: { success: false, message: 'Too many email checks at once — wait a minute and try again.' },
 });
 
+// Online project kickoff (ADR 0018). The kickoff router sits ahead of the
+// general API limiter, so it carries its own per-IP ceiling first. Starting
+// a kickoff creates records and asking for a new link sends email, so both
+// are limited per IP too. The rest is limited per kickoff, keyed only after
+// the token was verified — an invented token never gets a budget of its own.
+function kickoffKey(req) {
+  return req.kickoffAccess ? `kickoff:${req.kickoffAccess.kickoffId}` : `ip:${req.ip}`;
+}
+
+const kickoffIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: env.IS_TEST ? 10000 : 600,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many requests, please try again in a few minutes.' },
+});
+
+const kickoffStartLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: env.IS_TEST ? 1000 : 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many attempts, please try again in a few minutes.' },
+});
+
+const kickoffRecoveryLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: env.IS_TEST ? 1000 : 5,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many link requests. Please try again later, or contact us.' },
+});
+
+const kickoffAccessLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: env.IS_TEST ? 5000 : 400,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: kickoffKey,
+  message: { success: false, message: 'Too many requests, please slow down.' },
+});
+
+const kickoffUploadLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: env.IS_TEST ? 1000 : 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: kickoffKey,
+  message: { success: false, message: 'Too many uploads at once — wait a few minutes and try again.' },
+});
+
+const kickoffCheckoutLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: env.IS_TEST ? 1000 : 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: kickoffKey,
+  message: { success: false, message: 'Too many checkout attempts. Please try again in a few minutes.' },
+});
+
 module.exports = {
-  rateLimiter, authLimiter, searchLimiter, publicFormLimiter, publicWebsiteFormLimiter, publicAnalyticsLimiter, fileContentLimiter, discoveryLimiter,
+  rateLimiter,
+  authLimiter,
+  searchLimiter,
+  publicFormLimiter,
+  publicWebsiteFormLimiter,
+  publicAnalyticsLimiter,
+  fileContentLimiter,
+  discoveryLimiter,
+  kickoffIpLimiter,
+  kickoffStartLimiter,
+  kickoffRecoveryLimiter,
+  kickoffAccessLimiter,
+  kickoffUploadLimiter,
+  kickoffCheckoutLimiter,
 };

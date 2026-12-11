@@ -17,6 +17,7 @@ const outreachRoutes = require('./routes/outreach');
 const dashboardRoutes = require('./routes/dashboard');
 const subscriptionRoutes = require('./routes/subscriptions');
 const v1Routes = require('./routes/v1');
+const kickoffRoutes = require('./modules/kickoff/publicRoutes');
 const { handleStripeWebhook } = require('./modules/billing/webhookController');
 const { serveSignedFile } = require('./modules/files/fileContentController');
 
@@ -33,11 +34,31 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 app.use(helmet({ contentSecurityPolicy: false }));
-app.use(cors({
-  origin: env.CORS_ORIGIN,
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Organization-Id'],
+
+// The public kickoff API (ADR 0018) is called from the marketing site's own
+// origin, without cookies, authorized only by its X-Kickoff-Token header —
+// so only that path accepts those origins. Everything else keeps the
+// single, credentialed app origin.
+const KICKOFF_API_PATH = '/api/v1/public/kickoffs';
+const KICKOFF_ORIGINS = (() => {
+  const origins = new Set(env.KICKOFF_ALLOWED_ORIGINS);
+  try {
+    if (env.KICKOFF_SITE_URL) origins.add(new URL(env.KICKOFF_SITE_URL).origin);
+  } catch {
+    // An invalid KICKOFF_SITE_URL just adds no origin; checkout reports it as unavailable.
+  }
+  return [...origins];
+})();
+const CORS_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+app.use(cors((req, callback) => {
+  if (req.path.startsWith(KICKOFF_API_PATH)) {
+    return callback(null, {
+      origin: KICKOFF_ORIGINS, credentials: false, methods: CORS_METHODS, allowedHeaders: ['Content-Type', 'X-Kickoff-Token'], maxAge: 600,
+    });
+  }
+  return callback(null, {
+    origin: env.CORS_ORIGIN, credentials: true, methods: CORS_METHODS, allowedHeaders: ['Content-Type', 'Authorization', 'X-Organization-Id'],
+  });
 }));
 
 // Stripe webhook signature verification needs the exact raw bytes it
@@ -57,6 +78,11 @@ app.use(requestId());
 // 200-request window that protects the JSON API. No auth header: the
 // signed, expiring token in the URL is the authorization.
 app.get('/api/v1/files/content', fileContentLimiter, serveSignedFile);
+
+// Mounted ahead of the general API limiter for the same reason: a client's
+// confirmation page polls for payment status, and every kickoff route
+// already carries its own per-IP or per-token limiter.
+app.use(KICKOFF_API_PATH, kickoffRoutes);
 
 app.use('/api/', rateLimiter);
 

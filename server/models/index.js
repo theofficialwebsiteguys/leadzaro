@@ -86,6 +86,9 @@ const SalesGoal = require('./SalesGoal')(sequelize);
 const WorkCredit = require('./WorkCredit')(sequelize);
 const WorkSession = require('./WorkSession')(sequelize);
 const ResearchClaim = require('./ResearchClaim')(sequelize);
+const ProjectKickoff = require('./ProjectKickoff')(sequelize);
+const ProjectKickoffAccessToken = require('./ProjectKickoffAccessToken')(sequelize);
+const ProjectKickoffAsset = require('./ProjectKickoffAsset')(sequelize);
 
 const models = {
   User,
@@ -169,6 +172,9 @@ const models = {
   WorkCredit,
   WorkSession,
   ResearchClaim,
+  ProjectKickoff,
+  ProjectKickoffAccessToken,
+  ProjectKickoffAsset,
 };
 
 // Run associations
