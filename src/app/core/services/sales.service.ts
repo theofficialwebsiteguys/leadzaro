@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import {
-  BillingSummary, CatalogProduct, Channels, ContactResearch, Conversation, ConversationCounts, EmailDraft, IntroDraft, Handoff, HandoffData, LeadList, LeadNote, MessageTemplate, PaymentRequest,
+  BillingSummary, CatalogProduct, Channels, ContactPoint, ContactResearch, PastedItem, ResearchRunSummary, SavedSearch, Conversation, ConversationCounts, EmailDraft, IntroDraft, Handoff, HandoffData, LeadList, LeadNote, MessageTemplate, PaymentRequest,
   Qualification, QueueItem, RenderedMessage, SalesPayment, SalesReport, StripeClientMatches, StripeCustomer, StripeCustomerLink, StripeStatus, TodayData, UserRef, Workspace,
 } from '../models/sales.model';
 
@@ -81,6 +81,22 @@ export class SalesService {
   updateResearch(id: string, body: { email?: string | null; sourceType?: string | null; sourceNote?: string | null; sourceUrl?: string | null; facebookUrl?: string | null; markNoEmail?: boolean; note?: string }) {
     return this.send<ContactResearch>('put', `/leads/${id}/contact-research`, body);
   }
+  // Contact methods with confidence (V2, ADR 0019)
+  contactPoints(id: string) { return this.get<{ contactPoints: ContactPoint[]; research: ResearchRunSummary | null }>(`/leads/${id}/contact-points`); }
+  reviewContactPoint(id: string, pointId: string, action: 'confirm' | 'reject' | 'primary' | 'restore') {
+    return this.send<{ contactPoints: ContactPoint[] }>('post', `/leads/${id}/contact-points/${pointId}/${action}`);
+  }
+  addContactPoint(id: string, body: { kind: string; value: string; sourceType?: string | null; sourceUrl?: string | null }) {
+    return this.send<{ contactPoints: ContactPoint[] }>('post', `/leads/${id}/contact-points`, body);
+  }
+  pasteContactPoints(id: string, body: { text: string; save?: boolean; keys?: string[]; sourceType?: string | null }) {
+    return this.send<{ found: PastedItem[]; contactPoints?: ContactPoint[] }>('post', `/leads/${id}/contact-points/paste`, body);
+  }
+  // Saved searches and "not a fit" on search results (V2)
+  savedSearches() { return this.get<{ searches: SavedSearch[] }>('/searches'); }
+  saveSearch(name: string, params: unknown) { return this.send<{ id: string; searches: SavedSearch[] }>('post', '/searches', { name, params }); }
+  deleteSearch(id: string) { return this.send<{ searches: SavedSearch[] }>('delete', `/searches/${id}`); }
+  dismissResult(placeId: string, undo = false) { return this.send<{ status: string }>('post', `/search-results/${encodeURIComponent(placeId)}/dismiss`, { undo }); }
   updateOutreachReason(id: string, body: { reason: string; evidence?: string }) { return this.send<{ outreachReason: string | null; outreachEvidence: string | null }>('put', `/leads/${id}/outreach-reason`, body); }
   draftIntro(id: string, contactId: string | null = null) { return this.send<IntroDraft>('post', `/leads/${id}/draft-intro`, { contactId }); }
   saveEmailDraft(id: string, body: { subject?: string; body?: string; to?: string | null; clear?: boolean }) { return this.send<{ emailDraft: EmailDraft | null }>('put', `/leads/${id}/email-draft`, body); }

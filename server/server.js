@@ -29,6 +29,8 @@ async function start() {
       console.log(`🚀 Leadzaro API running at http://localhost:${env.PORT}`);
       // Daily Namecheap sync + renewal reminders (ADR 0009); off when JOBS_ENABLED=false.
       require('./core/jobs/scheduler').startScheduler();
+      // Durable jobs (V2, ADR 0019): research runs. Job types register when their modules load (via app.js routes).
+      require('./core/jobs/queue').startQueue();
     });
   } catch (err) {
     console.error('❌ Server failed to start:', err.message);

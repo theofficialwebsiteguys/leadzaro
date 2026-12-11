@@ -2,7 +2,6 @@
 
 const { Opportunity, Organization } = require('../../models');
 const { recordAudit } = require('../../core/audit/auditService');
-const { runInBackground } = require('../../core/jobs/background');
 const { fetchPublicPage } = require('../../core/security/safeFetch');
 const {
   invalid, isEmail, registrableDomain, nameKey, FREE_EMAIL_DOMAINS,
@@ -28,6 +27,10 @@ const {
  * Discovery status is separate from the lead's stage and from message
  * delivery. "Found" means publicly listed, not verified as deliverable.
  * Nothing here ever guesses an address.
+ *
+ * Since Leadzaro V2 (ADR 0019) the automated check is the research engine in
+ * modules/research (website crawl, web search, confidence, ContactPoints).
+ * discover() below is the original engine, kept for the research benchmark.
  */
 
 const STATUSES = ['not_checked', 'checking', 'found', 'none_found', 'failed', 'needs_review'];
@@ -295,50 +298,42 @@ async function discover({ website, facebookUrl, name }) {
   return result;
 }
 
-// ------------------------------------------------------------ bounded queue
-
-const MAX_CONCURRENT = 3;
-let running = 0;
-const waiting = [];
-
-function enqueue(work) {
-  return new Promise((resolve, reject) => {
-    const start = () => {
-      running += 1;
-      Promise.resolve().then(work).then(resolve, reject).finally(() => {
-        running -= 1;
-        const next = waiting.shift();
-        if (next) next();
-      });
-    };
-    if (running < MAX_CONCURRENT) start();
-    else waiting.push(start);
-  });
-}
-
 // ---------------------------------------------- search results (not saved)
 
 const RESULT_TTL = 24 * 3600 * 1000;
-const resultCache = new Map(); // googlePlaceId → { result, expiresAt }
+const resultCache = new Map(); // googlePlaceId → { result (older shape), raw (V2 engine result), expiresAt }
 
 function cachedForPlace(placeId) {
   const hit = placeId ? resultCache.get(placeId) : null;
   return hit && hit.expiresAt > Date.now() ? hit.result : null;
 }
 
-/** Discovery for an employee-selected search result; cached per listing so saving it reuses the work. */
+/**
+ * Research for an employee-selected search result (V2 engine), cached per
+ * listing so saving it reuses the work instead of paying for it twice.
+ */
 async function discoverForSearchResult({
-  placeId, website, name, force = false,
+  placeId, website, name, city = null, state = null, phone = null, agencyId, userId = null, force = false,
 }) {
   if (!placeId || String(placeId).length > 255) throw invalid('Missing listing id');
   if (!force) {
     const hit = cachedForPlace(placeId);
     if (hit) return hit;
   }
-  const result = await enqueue(() => discover({ website, name }));
+  // eslint-disable-next-line global-require
+  const research = require('../research/researchService');
+  const { result, legacy } = await research.researchFacts({
+    name, city, state, website, phone,
+  }, { agencyId, userId });
   if (resultCache.size > 1000) resultCache.delete(resultCache.keys().next().value);
-  resultCache.set(placeId, { result, expiresAt: Date.now() + RESULT_TTL });
-  return result;
+  resultCache.set(placeId, { result: legacy, raw: result, expiresAt: Date.now() + RESULT_TTL });
+  return legacy;
+}
+
+/** The full research result behind a cached search-time check (for storing its findings). */
+function cachedRawForPlace(placeId) {
+  const hit = placeId ? resultCache.get(placeId) : null;
+  return hit && hit.expiresAt > Date.now() ? hit.raw || null : null;
 }
 
 // ------------------------------------------------------ saved businesses
@@ -405,39 +400,23 @@ async function applyResult(organization, result, { userId = null, trigger = 'aut
   return fresh;
 }
 
-async function runForOrganization(organizationId, { userId, trigger }) {
-  const organization = await Organization.findByPk(organizationId);
-  if (!organization) return null;
-  let result;
-  try {
-    result = await enqueue(() => discover({ website: organization.website, facebookUrl: organization.facebookUrl, name: organization.name }));
-  } catch (err) {
-    result = {
-      status: 'failed', checkedAt: new Date().toISOString(), summary: 'The check stopped unexpectedly. Retry it.', candidates: [], pages: [], rejected: [],
-    };
-  }
-  return applyResult(organization, result, { userId, trigger });
-}
-
-/** Marks the business as being checked and runs the check in the background. */
+/** Queues automated research (V2 engine) and marks the business as being checked. */
 async function startForOrganization(organization, { userId = null, trigger = 'auto' } = {}) {
-  await organization.update({
-    emailDiscovery: {
-      ...(organization.emailDiscovery || {}), status: 'checking', startedAt: new Date().toISOString(), summary: 'Checking their website for a public email…',
-    },
-  });
-  runInBackground('contact discovery', () => runForOrganization(organization.id, { userId, trigger }));
+  // eslint-disable-next-line global-require
+  const research = require('../research/researchService');
+  return research.startResearch(organization, { agencyId: organization.managingAgencyOrganizationId, userId, trigger });
 }
 
-/** After a lead is saved: reuse a search-time check if there was one, otherwise start one. */
+/** After a lead is saved: store a search-time check if there was one, otherwise start research. */
 async function afterLeadSaved(organization, { googlePlaceId, userId }) {
-  const cached = cachedForPlace(googlePlaceId);
-  if (cached) return applyResult(organization, cached, { userId, trigger: 'search' });
-  if (!organization.website || isSocialUrl(organization.website)) {
-    const result = await discover({ website: organization.website, name: organization.name });
-    return applyResult(organization, result, { userId, trigger: 'auto' });
+  const raw = cachedRawForPlace(googlePlaceId);
+  if (raw) {
+    // eslint-disable-next-line global-require
+    const research = require('../research/researchService');
+    return research.storeResult(organization, raw, { agencyId: organization.managingAgencyOrganizationId, userId, trigger: 'search' });
   }
-  return startForOrganization(organization, { userId, trigger: 'auto' });
+  await startForOrganization(organization, { userId, trigger: 'auto' });
+  return organization.reload();
 }
 
 async function loadForLead(ctx, opportunityId) {

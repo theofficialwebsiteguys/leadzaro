@@ -109,10 +109,22 @@
           </div>
         </details>
 
+        @if (savedSearches().length) {
+          <div class="saved-searches">
+            <span class="form-label">Saved searches</span>
+            @for (s of savedSearches(); track s.id) {
+              <span class="saved-chip" [class.active]="activeSavedSearch() === s.id">
+                <button type="button" class="link-btn" (click)="runSavedSearch(s.id)" title="Runs it again, hiding businesses already seen">{{ s.name }}</button>
+                @if (s.mine) { <button type="button" class="link-btn small" (click)="removeSavedSearch(s.id)" [attr.aria-label]="'Remove ' + s.name">×</button> }
+              </span>
+            }
+          </div>
+        }
         <div class="sf-actions">
           <button type="submit" class="btn btn-primary btn-lg" [disabled]="!canSearch()">
             @if (loading()) { <span class="spinner spinner-sm"></span> Searching… } @else { <lz-icon name="search" [size]="16" /> Find businesses }
           </button>
+          @if (plannedQueries().length && plannedAreas().length) { <button type="button" class="btn btn-ghost btn-sm" (click)="saveCurrentSearch()">Save this search</button> }
           <span class="plan">
             @if (!plannedQueries().length) { Choose a business type to start. }
             @else if (!plannedAreas().length) { Choose where to search. }
@@ -162,6 +174,8 @@
       <div class="filters">
         <label class="check"><input type="checkbox" [ngModel]="showExisting()" (ngModelChange)="showExisting.set($event)" /> Show ones already in Leads ({{ existingCount() }})</label>
         <label class="check"><input type="checkbox" [ngModel]="noWebsiteOnly()" (ngModelChange)="noWebsiteOnly.set($event)" /> No website listed only</label>
+        @if (seenCount()) { <label class="check"><input type="checkbox" [ngModel]="hideSeen()" (ngModelChange)="hideSeen.set($event)" /> Hide ones seen before ({{ seenCount() }})</label> }
+        @if (r.plan?.canGoDeeper) { <button type="button" class="btn btn-ghost btn-sm" (click)="findMore()" title="Asks Google for the next 20 results of each search">Show more results</button> }
         @if (mapPoints().length) { <button type="button" class="btn btn-ghost btn-sm" (click)="showMap.set(!showMap())">{{ showMap() ? 'Hide map' : 'Show map' }}</button> }
       </div>
     </div>
@@ -190,7 +204,7 @@
         <button type="button" class="btn btn-primary btn-sm" [disabled]="!selectedCount() || !!bulkBusy()" (click)="saveSelected()">
           @if (bulkBusy() === 'save') { <span class="spinner spinner-sm"></span> Saving… } @else { <lz-icon name="plus" [size]="14" /> Save selected }
         </button>
-        <button type="button" class="btn btn-outline btn-sm" [disabled]="!selectedCount() || !!bulkBusy()" (click)="findEmailsForSelected()" title="Checks each selected business’s website for a public email">
+        <button type="button" class="btn btn-outline btn-sm" [disabled]="!selectedCount() || !!bulkBusy()" (click)="findEmailsForSelected()" title="Researches each selected business: their website, then a web search for what’s missing">
           @if (bulkBusy() === 'email') { <span class="spinner spinner-sm"></span> Checking… } @else { <lz-icon name="mail" [size]="14" /> Find emails }
         </button>
         @if (bulkNotice()) { <span class="text-sm bulk-notice" role="status">{{ bulkNotice() }}</span> }
@@ -243,6 +257,7 @@
                       <div class="pipeline-status"><span class="tag" [class.tag-danger]="lead.chain?.status === 'excluded'" [class.tag-warning]="lead.chain?.status === 'possible'">{{ lead.chain?.status === 'excluded' ? 'Chain' : 'Possible chain' }}</span> <span class="text-xs text-muted">{{ lead.chain?.reasons?.[0] }}</span></div>
                     }
                     @if (observation(lead); as obs) { <div class="observation">{{ obs }}</div> }
+                    @if (seenBefore(lead)) { <div class="pipeline-status"><span class="tag tag-muted">{{ seenLabel(lead) }}</span></div> }
                   </td>
 
                   <td class="col-online">
@@ -264,15 +279,13 @@
                       }
                     } @else if (discoveryFailed(lead)) {
                       <span class="tag tag-danger">Couldn’t check</span> <button type="button" class="link-btn small" (click)="findEmail(lead, true)">Retry</button>
-                    } @else if (lead.website && !isSocial(lead)) {
-                      <button type="button" class="btn btn-ghost btn-sm" (click)="findEmail(lead)"><lz-icon name="mail" [size]="12" /> Find email</button>
                     } @else {
-                      <span class="tag tag-muted" title="No website to check — look on Facebook after saving">Not checked</span>
+                      <button type="button" class="btn btn-ghost btn-sm" (click)="findEmail(lead)" [title]="lead.website && !isSocial(lead) ? 'Reads their website, then searches for what’s missing' : 'Searches the web for their email and social profiles'"><lz-icon name="mail" [size]="12" /> Research</button>
                     }
                   </td>
 
                   <td class="col-phone">
-                    @if (lead.source === 'google' && !revealedPhone().has(lead.googlePlaceId || lead.id)) {
+                    @if (lead.source === 'google' && !lead.phone && !revealedPhone().has(lead.googlePlaceId || lead.id)) {
                       @if (revealingPhone().has(lead.googlePlaceId || lead.id)) { <span class="spinner spinner-sm"></span> }
                       @else { <button class="reveal-btn" (click)="revealPhone(lead)" title="Load phone number"><lz-icon name="phone" [size]="12" /> Show</button> }
                     } @else if (resolvedPhone(lead)) {
@@ -290,6 +303,7 @@
                         <button class="btn btn-sm btn-primary action-btn" [disabled]="saving().has(lead.id)" (click)="saveLead(lead)">
                           @if (saving().has(lead.id)) { <span class="spinner spinner-sm"></span> } @else { <lz-icon name="plus" [size]="14" /> Save }
                         </button>
+                        @if (lead.source === 'google') { <button type="button" class="link-btn small" (click)="dismiss(lead)" [title]="lead.seen?.status === 'dismissed' ? 'Bring it back' : 'Hide it from later searches'">{{ lead.seen?.status === 'dismissed' ? 'Undo not a fit' : 'Not a fit' }}</button> }
                       }
                     </div>
                     @if (saveErrors()[lead.id]) { <div class="text-xs save-error">{{ saveErrors()[lead.id] }}</div> }

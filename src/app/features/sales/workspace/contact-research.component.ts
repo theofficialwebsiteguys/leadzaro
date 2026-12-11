@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { SalesService } from '../../../core/services/sales.service';
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { EmailSourceComponent } from '../../../shared/email-source/email-source.component';
+import { ContactMethodsComponent } from './contact-methods.component';
 import { ContactResearch, DISCOVERY_TONES, OutreachObservation, Workspace, facebookSearchUrl } from '../../../core/models/sales.model';
 
 const FACEBOOK_MATCH: Record<string, string> = {
@@ -23,7 +24,7 @@ const FACEBOOK_MATCH: Record<string, string> = {
 @Component({
   selector: 'app-contact-research',
   standalone: true,
-  imports: [FormsModule, DatePipe, IconComponent, EmailSourceComponent],
+  imports: [FormsModule, DatePipe, IconComponent, EmailSourceComponent, ContactMethodsComponent],
   template: `
     @let w = ws();
     @let r = research();
@@ -67,7 +68,7 @@ const FACEBOOK_MATCH: Record<string, string> = {
           @if (r.facebookUrl) { <a class="btn btn-outline btn-sm" [href]="r.facebookUrl" target="_blank" rel="noopener">Open Facebook ↗</a> }
           @else { <a class="btn btn-outline btn-sm" [href]="fbSearch()" target="_blank" rel="noopener">Search Facebook ↗</a> }
           <button class="btn btn-primary btn-sm" (click)="startEmail('')">Add email</button>
-          @if (canCheckWebsite() && r.status !== 'checking') { <button class="btn btn-ghost btn-sm" (click)="discover()" [disabled]="busy()">{{ r.checkedAt ? 'Check again' : 'Check website' }}</button> }
+          @if (r.status !== 'checking') { <button class="btn btn-ghost btn-sm" (click)="discover()" [disabled]="busy()">{{ r.checkedAt ? 'Research again' : 'Research' }}</button> }
           @if (r.status !== 'none_found' && r.status !== 'checking') { <button class="btn btn-ghost btn-sm" (click)="markNoEmail()" [disabled]="busy()">No email found</button> }
         </div>
       }
@@ -111,9 +112,11 @@ const FACEBOOK_MATCH: Record<string, string> = {
           }
         </div>
       </div>
-      @if (!r.email) { <p class="hint">Facebook isn’t read automatically. Open their page, check About → Contact info, then add the email.</p> }
+      @if (!r.email) { <p class="hint">Facebook isn’t read automatically. Open their page, copy the About → Contact info section, and use “Paste text” below.</p> }
       @if (error()) { <div class="alert alert-error">{{ error() }}</div> }
     </section>
+
+    <app-contact-methods [opportunityId]="w.opportunity.id" [canEdit]="w.permissions.editBusiness" [refresh]="refreshTick()" (changed)="changed.emit()" />
 
     @if (!closed()) {
       <section class="card side-card" aria-label="Reason to reach out">
@@ -188,6 +191,8 @@ export class ContactResearchComponent implements OnChanges, OnDestroy {
   readonly busy = signal(false);
   readonly error = signal('');
   readonly reasonDirty = signal(false);
+  /** Bumped when research finishes, so the contact methods list reloads. */
+  readonly refreshTick = signal(0);
   readonly tones = DISCOVERY_TONES;
   readonly closed = computed(() => ['won', 'lost'].includes(this.ws().opportunity.stage));
   readonly phone = computed(() => {
@@ -222,11 +227,6 @@ export class ContactResearchComponent implements OnChanges, OnDestroy {
   }
 
   private get id(): string { return this.ws().opportunity.id; }
-
-  canCheckWebsite(): boolean {
-    const site = this.ws().business.website;
-    return Boolean(site) && !/facebook\.com|instagram\.com/i.test(site || '');
-  }
 
   fbSearch(): string {
     const b = this.ws().business;
@@ -333,7 +333,7 @@ export class ContactResearchComponent implements OnChanges, OnDestroy {
           const current = status[this.id];
           if (current) this.live.set(current);
           if (current?.status === 'checking' && this.pollCount < 40) this.poll = setTimeout(tick, 3000);
-          else if (current && current.status !== 'checking') this.changed.emit();
+          else if (current && current.status !== 'checking') { this.refreshTick.update((n) => n + 1); this.changed.emit(); }
         },
         error: () => { if (this.pollCount < 40) this.poll = setTimeout(tick, 6000); },
       });

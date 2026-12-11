@@ -31,6 +31,10 @@ const teamWork = require('./teamWorkService');
 const myWork = require('./myWorkService');
 const chainFilter = require('./chainFilterService');
 const { discoveryLimiter } = require('../../middleware/rateLimiter');
+const contactPoints = require('../research/contactPointService');
+const research = require('../research/researchService');
+const usage = require('../../core/usage/usageService');
+const discovery = require('../research/discoveryService');
 
 /**
  * Sales workflow API (ADR 0011), mounted at /api/v1/sales. Every route
@@ -130,6 +134,34 @@ router.post('/leads/:id/opportunities', requirePermission('leads.save'), read, h
 // ---- Contact research and the introduction email (ADR 0014)
 router.post('/leads/:id/discover-email', discoveryLimiter, update, handle((ctx, req) => contactDiscovery.requestForLead(ctx, req.params.id, { force: Boolean(req.body?.force) })));
 router.put('/leads/:id/contact-research', update, handle((ctx, req) => contactDiscovery.updateResearch(ctx, req.params.id, req.body || {})));
+
+// ---- Contact methods found by research, with confidence (V2, ADR 0019). Access is checked again per lead.
+const contactRead = requireAnyPermission(['leads.read', 'qualification.work']);
+const contactWrite = requireAnyPermission(['leads.update', 'qualification.work']);
+router.get('/leads/:id/contact-points', contactRead, handle(async (ctx, req) => {
+  const opportunity = await qualification.assertLeadAccess(ctx, req.params.id);
+  return { ...(await contactPoints.listForLead(ctx, req.params.id)), research: await research.latestRun(opportunity.organizationId) };
+}));
+router.post('/leads/:id/contact-points', contactWrite, handle(async (ctx, req) => {
+  await qualification.assertLeadAccess(ctx, req.params.id, { write: true });
+  return contactPoints.addByHand(ctx, req.params.id, req.body || {});
+}));
+router.post('/leads/:id/contact-points/paste', contactWrite, handle(async (ctx, req) => {
+  await qualification.assertLeadAccess(ctx, req.params.id, { write: true });
+  return contactPoints.pasteText(ctx, req.params.id, req.body || {});
+}));
+router.post('/leads/:id/contact-points/:pointId/:action', contactWrite, handle(async (ctx, req) => {
+  await qualification.assertLeadAccess(ctx, req.params.id, { write: true });
+  return contactPoints.reviewPoint(ctx, req.params.id, req.params.pointId, req.params.action);
+}));
+router.get('/research/usage', requirePermission('integrations.manage'), handle((ctx) => usage.monthSummary(ctx.agencyId)));
+
+// ---- Saved searches and "not a fit" on search results (V2)
+const searching = requirePermission('leads.search');
+router.get('/searches', searching, handle((ctx) => discovery.listSearches(ctx)));
+router.post('/searches', searching, handle((ctx, req) => discovery.saveSearch(ctx, req.body || {})));
+router.delete('/searches/:id', searching, handle((ctx, req) => discovery.deleteSearch(ctx, req.params.id)));
+router.post('/search-results/:placeId/dismiss', searching, handle((ctx, req) => discovery.dismissPlace(ctx, req.params.placeId, { undo: Boolean(req.body?.undo) })));
 router.put('/leads/:id/outreach-reason', update, handle((ctx, req) => introEmail.updateReason(ctx, req.params.id, req.body || {})));
 router.post('/leads/:id/outreach-reason/notes', update, handle(async (ctx, req) => {
   await introEmail.addReasonNote(ctx, req.params.id, req.body || {});

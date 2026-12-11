@@ -25,8 +25,9 @@ const PLACES_TEXT_SEARCH_URL = 'https://places.googleapis.com/v1/places:searchTe
 const PLACES_DETAILS_BASE    = 'https://places.googleapis.com/v1/places/';
 const GEOCODE_URL            = 'https://maps.googleapis.com/maps/api/geocode/json';
 
-// Fields fetched for every search result (no contact fields → smaller payload,
-// potential SKU benefit if Google introduces a Basic tier below Pro)
+// Fields fetched for every search result. websiteUri and the rating fields
+// already put Text Search in the Enterprise tier, so the phone number costs
+// nothing extra here (V2): no separate Place Details call is needed for it.
 const PLACES_FIELD_MASK = [
   'places.id',
   'places.displayName',
@@ -39,9 +40,11 @@ const PLACES_FIELD_MASK = [
   'places.primaryTypeDisplayName',
   'places.googleMapsUri',
   'places.businessStatus',
+  'places.nationalPhoneNumber',
+  'nextPageToken',
 ].join(',');
 
-// Only fetched on demand when the user clicks "Reveal phone"
+// Older clients' "Reveal phone" (search results now include the phone)
 const CONTACT_FIELD_MASK = 'nationalPhoneNumber';
 // Fetched on demand when a result row is expanded — same pricing tier as the phone.
 const DETAILS_FIELD_MASK = [
@@ -257,7 +260,7 @@ function mapPlaceToLead(place) {
     googlePlaceId: place.id,
     name:          place.displayName?.text || 'Unknown Business',
     category:      place.primaryTypeDisplayName?.text || null,
-    phone:         null,  // fetched on demand via getPlaceDetails()
+    phone:         place.nationalPhoneNumber || null,
     address:       street,
     city,
     state,
@@ -457,21 +460,40 @@ function milesBetween(a, b) {
   return 3958.8 * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
 }
 
-async function runTextQuery({ textQuery, bias, restriction }) {
-  const cacheKey = `guided:${JSON.stringify({ textQuery: textQuery.toLowerCase(), bias, restriction })}`;
+/**
+ * One Text Search, up to `pages` pages of 20 (Google stops at 60). Each page
+ * is a billed request, so deeper pages are only fetched when asked for.
+ * Returns { items, more } where `more` means Google has another page.
+ */
+async function runTextQuery({
+  textQuery, bias, restriction, pages = 1,
+}) {
+  const cacheKey = `guided:${JSON.stringify({
+    textQuery: textQuery.toLowerCase(), bias, restriction, pages,
+  })}`;
   const hit = searchCache.get(cacheKey);
   if (hit && Date.now() < hit.expiresAt) return hit.data;
   const body = { textQuery, pageSize: 20, languageCode: 'en' };
   if (restriction) body.locationRestriction = { rectangle: restriction };
   else if (bias) body.locationBias = { circle: bias };
-  const data = await httpRequest(PLACES_TEXT_SEARCH_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': API_KEY, 'X-Goog-FieldMask': PLACES_FIELD_MASK },
-    body: JSON.stringify(body),
-  });
-  const items = (data.places || []).filter((p) => p.businessStatus !== 'CLOSED_PERMANENTLY').map(mapPlaceToLead);
-  searchCache.set(cacheKey, { data: items, expiresAt: Date.now() + SEARCH_TTL });
-  return items;
+  const places = [];
+  let token = null;
+  let requests = 0;
+  do {
+    // eslint-disable-next-line no-await-in-loop
+    const data = await httpRequest(PLACES_TEXT_SEARCH_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Goog-Api-Key': API_KEY, 'X-Goog-FieldMask': PLACES_FIELD_MASK },
+      body: JSON.stringify(token ? { ...body, pageToken: token } : body),
+    });
+    requests += 1;
+    places.push(...(data.places || []));
+    token = data.nextPageToken || null;
+  } while (token && requests < Math.min(Math.max(pages, 1), 3));
+  const items = places.filter((p) => p.businessStatus !== 'CLOSED_PERMANENTLY').map(mapPlaceToLead);
+  const result = { items, more: Boolean(token), requests };
+  searchCache.set(cacheKey, { data: result, expiresAt: Date.now() + SEARCH_TTL });
+  return result;
 }
 
 /** A listing key for catching the same storefront listed twice — never name alone. */
@@ -487,8 +509,9 @@ function storefrontKey(item) {
  */
 async function searchGuided(params) {
   const {
-    queries, mode = 'radius', location, radius, areas = [], minRating, minReviews, demo, maxQueries = 8,
+    queries, mode = 'radius', location, radius, areas = [], minRating, minReviews, demo, maxQueries = 8, depth = 1,
   } = params;
+  const pages = Math.min(Math.max(Number.parseInt(depth, 10) || 1, 1), 3);
   if (!queries.length) throw guidedError('Choose at least one business type, or add a keyword.');
   const useDemo = GLOBAL_DEMO || demo === true || demo === 'true' || !API_KEY || API_KEY === 'your_google_places_api_key_here';
   const radiusMiles = Math.min(Math.max(Number(radius) || 10, 1), 50);
@@ -537,7 +560,7 @@ async function searchGuided(params) {
     const first = places.get(targets[0]);
     if (first) center = { lat: first.lat, lng: first.lng };
     for (const area of targets) if (!places.get(area)) notes.push(`Google couldn’t locate “${area}”, so that search used the place name only and may include results elsewhere.`);
-    if (mode === 'area') notes.push('Area searches use the map boundary of each county or region as a rectangle, so results just over a border can appear. Google returns at most 20 businesses per search.');
+    if (mode === 'area') notes.push('Area searches use the map boundary of each county or region as a rectangle, so results just over a border can appear. Google returns up to 20 businesses per page and 60 per search.');
 
     const runOne = async (combo) => {
       const geo = places.get(combo.area);
@@ -556,14 +579,16 @@ async function searchGuided(params) {
         };
       }
       try {
-        const items = await runTextQuery(request);
+        const { items, more } = await runTextQuery({ ...request, pages });
         let kept = items;
         if (mode !== 'area' && geo) {
           kept = items.filter((i) => typeof i.latitude !== 'number' || milesBetween(geo, { lat: i.latitude, lng: i.longitude }) <= radiusMiles);
           hiddenOutsideRadius += items.length - kept.length;
         }
         kept.forEach((item) => add(item, combo));
-        ran.push({ query: combo.query, label: combo.label, area: combo.area, count: kept.length, error: null });
+        ran.push({
+          query: combo.query, label: combo.label, area: combo.area, count: kept.length, error: null, more,
+        });
       } catch (err) {
         ran.push({ query: combo.query, label: combo.label, area: combo.area, count: 0, error: /timeout/i.test(err.message) ? 'Google timed out' : 'Google returned an error' });
       }
@@ -593,7 +618,9 @@ async function searchGuided(params) {
     center,
     radiusMiles: mode === 'area' ? null : radiusMiles,
     plan: {
-      mode, queries: ran, skipped, notes, failed: ran.filter((r) => r.error).length,
+      mode, queries: ran, skipped, notes, failed: ran.filter((r) => r.error).length, depth: pages,
+      // Google has more results for at least one search: "Show more" asks for the next page.
+      canGoDeeper: pages < 3 && ran.some((r) => r.more),
     },
     hiddenOutsideRadius,
   };

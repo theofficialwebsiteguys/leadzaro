@@ -549,3 +549,6 @@ tbody tr:hover { background: #FAFBFC; }
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+/* Saved searches (V2) */
+.saved-searches { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; .form-label { margin: 0 4px 0 0; } }
+.saved-chip { display: inline-flex; align-items: center; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius-full); padding: 2px 8px; font-size: .78rem; &.active { border-color: var(--primary); background: var(--primary-50); } }

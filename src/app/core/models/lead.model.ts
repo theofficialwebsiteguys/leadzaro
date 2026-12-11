@@ -12,6 +12,8 @@ export interface Lead {
   name: string;
   category?: string;
   phone?: string;
+  /** Seen in an earlier search by the team (V2): when, and whether it was saved or dismissed. */
+  seen?: { status: 'seen' | 'saved' | 'dismissed'; firstSeenAt: string } | null;
   address?: string;
   city?: string;
   state?: string;
@@ -96,14 +98,21 @@ export interface GuidedSearchParams {
   minRating?: number | null;
   minReviews?: number | null;
   demo?: boolean;
+  /** Pages of results per search (1–3, 20 each). */
+  depth?: number;
+  /** Leave out results seen in an earlier search (continue where you left off). */
+  hideSeen?: boolean;
+  savedSearchId?: string | null;
 }
 
 export interface SearchPlan {
   mode: 'radius' | 'area';
-  queries: { query: string; label: string; area: string; count: number; error: string | null }[];
+  queries: { query: string; label: string; area: string; count: number; error: string | null; more?: boolean }[];
   skipped: { query: string; area: string }[];
   notes: string[];
   failed: number;
+  depth?: number;
+  canGoDeeper?: boolean;
 }
 
 /** A search response: the results plus the searched area (for the map and distances). */
@@ -113,6 +122,7 @@ export type LeadSearchResult = PaginatedResponse<Lead> & {
   radiusMiles?: number | null;
   plan?: SearchPlan;
   hiddenOutsideRadius?: number;
+  hiddenSeen?: number;
 };
 
 export interface PlaceDetails {

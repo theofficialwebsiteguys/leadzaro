@@ -676,6 +676,39 @@ export type DiscoveryStatus = 'not_checked' | 'checking' | 'found' | 'none_found
 
 export interface DiscoveryCandidate { email: string; sourceUrl: string; via: string; sameDomain: boolean; freeProvider: boolean }
 
+/** One way to reach a business, found by research or added by hand (V2, ADR 0019). */
+export interface ContactPoint {
+  id: string;
+  kind: 'email' | 'phone' | 'facebook' | 'instagram' | 'tiktok' | 'youtube' | 'linkedin' | 'x' | 'yelp' | 'linktree' | 'contact_form' | 'other';
+  value: string;
+  url: string | null;
+  label: string | null;
+  source: string;
+  sourceLabel: string;
+  sourceUrl: string | null;
+  evidence: string | null;
+  confidence: 'confirmed' | 'likely' | 'possible';
+  verification: string;
+  status: 'active' | 'rejected' | 'bounced' | 'opted_out';
+  isPrimary: boolean;
+  confirmed: boolean;
+  hasCaptcha?: boolean;
+}
+
+export interface ResearchRunSummary {
+  id: string;
+  status: 'queued' | 'running' | 'done' | 'partial' | 'failed' | 'skipped';
+  steps: { key: string; status: string; summary: string; query?: string }[];
+  summary: string | null;
+  cost: number;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface SavedSearch { id: string; name: string; params: Record<string, unknown>; lastRunAt: string | null; runCount: number; mine: boolean }
+
+export interface PastedItem { kind: string; value: string; url: string | null; label: string }
+
 export interface ContactResearch {
   status: DiscoveryStatus;
   statusLabel: string;

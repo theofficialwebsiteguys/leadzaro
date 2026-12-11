@@ -436,17 +436,52 @@ node server/scripts/researchBenchmark.js --sample tmp/research-benchmark/sample-
 - **Speed:** median 374 ms per business.
 
 ### Phase 1 — Research engine v2
-- [ ] pg-boss job queue (in-process) + `ResearchRuns`
-- [ ] `ApiUsageEvents` ledger + budget guard + budget settings
-- [ ] `ContactPoints` table + backfill from Organization email/facebookUrl/socialLinks/emailSources
-- [ ] Crawler v2: cheerio, wider page selection, sitemap, JSON-LD, all social links, contact forms, obfuscations, site signals, robots.txt, user agent
-- [ ] Search adapter: Brave/Serper, with a disabled mode, gap-only queries, snippet extraction
-- [ ] Identity matching with confirmed/likely/possible + one-click confirm
-- [ ] Paste-anything parser
-- [ ] Places: phone in the Text Search mask, drop the extra Details calls, pagination, `SavedSearches`/`DiscoveredPlaces` + "continue"
-- [ ] Existing screens show contact methods with confidence + research progress
-- [ ] Gate: benchmark rerun shows improvement; costs logged
+- [x] pg-boss job queue (in-process) + `ResearchRuns`
+- [x] `ApiUsageEvents` ledger + budget guard (budgets are overridable per agency in `Organization.settings.budgets`; there is no settings screen yet, which comes with the Phase 3 admin menu)
+- [x] `ContactPoints` table + backfill from Organization email/facebookUrl/socialLinks/phone
+- [x] Crawler v2: cheerio, wider page selection, JSON-LD, all social links, contact forms, obfuscations, site signals, robots.txt, honest user agent. Sitemap reading is **not** done; common paths are guessed instead (/contact, /about, /privacy-policy…).
+- [x] Search adapter: Brave/Serper, with a disabled mode, gap-only queries, snippet extraction
+- [x] Identity matching with confirmed/likely/possible + one-click confirm
+- [x] Paste-anything parser
+- [x] Places: phone in the Text Search mask, pagination ("Show more results", up to 3 pages), `SavedSearches`/`DiscoveredPlaces` + "continue" (seen markers, hide seen, "Not a fit"). The Details calls stay only for the expanded row (opening hours); the phone no longer needs one.
+- [x] Existing screens show contact methods with confidence + research progress
+- [~] Gate: benchmark rerun shows improvement (website-only, no search key yet); costs logged
 - [ ] **User:** create a Brave Search API key (optionally Serper) → run the bake-off
+
+**Phase 1 completion note (2026-12-11).** The engine is live behind the existing screens.
+
+What changed for the team:
+- "Find email" became **Research**. It runs for every business (with or without a website), as a durable job.
+- Findings are stored as ContactPoints. The lead page has a new **"Ways to reach them"** panel:
+  - Theirs / Not theirs / make main
+  - "Paste text"
+  - "What was checked"
+- The old email/Facebook fields are still filled, so outreach and kickoff work unchanged.
+- Search results now include the phone. Phones are shown only to people with `leads.contact_reveal`.
+
+Benchmark, V2 engine, no search key (same 132-business sample):
+
+| Segment | Email | Facebook | Instagram | Contact form | **Contactable** |
+|---|---|---|---|---|---|
+| All | 33% | 30% | 25% | 33% | **51%** (was 40%) |
+| With website | 46% | 40% | 35% | 46% | **69%** (was 55%) |
+| No website | — | — | — | — | **3%** (unchanged; needs a search key) |
+
+Known answers: email 3/6, Facebook 6/7.
+
+Verified:
+- migration up/down/up on the dev DB
+- one `ng build` (passes)
+- new tests: `server/tests/researchV2.test.js`, 13/13 (budget guard, per-lead access, cross-agency isolation, saved searches, usage permission, parsers, robots)
+- `qualificationHandoff` 15/15
+- end-to-end on the dev DB, both inline and through pg-boss: the job completed, duplicate requests reuse the run, the old fields are filled, there are no duplicates on rerun, and reject/restore/primary/paste work
+
+Not verified:
+- the UI in a browser
+- web search (no key yet)
+- Heroku (the pg-boss schema is created on first start)
+
+Two failures, unrelated to V2: `leadsRegression` (dashboard 403) and `guidedWorkflow` (simulate-payment 403). Both are in code V2 doesn't touch, and they fit the known baseline of failing tests.
 
 ### Phase 2 — Opportunities, brands, AI drafts
 - [ ] `Brands` (TWG, CannaOS) + ServicePlan link + send-as senders

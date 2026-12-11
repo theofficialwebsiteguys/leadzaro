@@ -7,9 +7,16 @@ const {
 const contactDiscovery = require('../modules/sales/contactDiscoveryService');
 const { Lead, SavedLead } = require('../models');
 const { annotateSearchResults } = require('../modules/sales/leadIntakeService');
+const discovery = require('../modules/research/discoveryService');
 const { success, notFound } = require('../utils/response');
 const { getPagination, formatPaginatedResponse } = require('../utils/pagination');
 const { Op } = require('sequelize');
+
+/** Phone numbers come with search results now (V2); they're still only shown to people allowed to see them. */
+function withoutPhones(req, items) {
+  if (req.context.permissionKeys.has('leads.contact_reveal')) return items;
+  return items.map((item) => ({ ...item, phone: null }));
+}
 
 async function search(req, res, next) {
   try {
@@ -20,7 +27,7 @@ async function search(req, res, next) {
 
     // Each result shows whether it is already a lead (whose, which stage),
     // an existing client, or a possible match on phone/website.
-    const enriched = await annotateSearchResults(req.context.organization.id, results.items, req.user.id);
+    const enriched = await annotateSearchResults(req.context.organization.id, withoutPhones(req, results.items), req.user.id);
 
     return success(res, { ...results, items: enriched });
   } catch (err) {
@@ -62,9 +69,14 @@ async function guidedSearch(req, res, next) {
       minReviews: b.minReviews,
       demo: b.demo,
       maxQueries: MAX_QUERIES,
+      depth: b.depth,
     });
-    const enriched = await annotateSearchResults(req.context.organization.id, results.items, req.user.id);
-    return success(res, { ...results, items: enriched });
+    const agencyId = req.context.organization.id;
+    const savedSearchId = await discovery.noteRun(agencyId, b.savedSearchId);
+    const enriched = await annotateSearchResults(agencyId, withoutPhones(req, results.items), req.user.id);
+    // Results seen in an earlier search are marked (V2); "hide seen" continues a search where it left off.
+    const { items, hiddenSeen } = await discovery.annotateSeen(agencyId, enriched, { hideSeen: Boolean(b.hideSeen), savedSearchId });
+    return success(res, { ...results, items, hiddenSeen });
   } catch (err) {
     if (err.statusCode) return res.status(err.statusCode).json({ success: false, message: err.message });
     if (/Places API error|timeout/i.test(err.message)) return res.status(502).json({ success: false, message: 'Google search isn’t responding right now. Try again in a minute.' });
@@ -80,6 +92,11 @@ async function discoverEmail(req, res, next) {
       placeId: String(b.placeId || ''),
       website: b.website ? String(b.website).slice(0, 500) : null,
       name: String(b.name || '').slice(0, 255),
+      city: b.city ? String(b.city).slice(0, 100) : null,
+      state: b.state ? String(b.state).slice(0, 100) : null,
+      phone: b.phone ? String(b.phone).slice(0, 50) : null,
+      agencyId: req.context.organization.id,
+      userId: req.user.id,
       force: Boolean(b.force),
     });
     return success(res, { discovery: { ...result, statusLabel: contactDiscovery.STATUS_LABELS[result.status] } });

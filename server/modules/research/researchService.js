@@ -1,0 +1,230 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const { Op } = require('sequelize');
+const { Organization, ResearchRun, ContactPoint } = require('../../models');
+const { defineJob, enqueue } = require('../../core/jobs/queue');
+const { spenderFor } = require('../../core/usage/usageService');
+const { getSearchProvider } = require('../../core/integrations/search/searchAdapter');
+const { researchBusiness } = require('./researchEngine');
+const contactPoints = require('./contactPointService');
+
+/**
+ * Automated research for one business (Leadzaro V2, ADR 0019).
+ *
+ * A durable job ("research.business", one at a time per business) runs the
+ * engine: the Google listing, their website, then web search only for what's
+ * missing, with every paid call checked against the budgets. Findings are
+ * stored as ContactPoints with their evidence and confidence, and the older
+ * emailDiscovery record is kept up to date so existing screens keep working.
+ */
+
+const JOB = 'research.business';
+const STALE_RUN_MS = 10 * 60 * 1000;
+const RANK = { confirmed: 3, likely: 2, possible: 1 };
+
+// Engine runs at once in this process (search results and inline jobs), like the old queue of three.
+const MAX_CONCURRENT = 3;
+let running = 0;
+const waiting = [];
+function limited(work) {
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      running += 1;
+      Promise.resolve().then(work).then(resolve, reject).finally(() => {
+        running -= 1;
+        const next = waiting.shift();
+        if (next) next();
+      });
+    };
+    if (running < MAX_CONCURRENT) start();
+    else waiting.push(start);
+  });
+}
+
+function factsFor(organization) {
+  return {
+    name: organization.name,
+    city: organization.city,
+    state: organization.state,
+    website: organization.website,
+    phone: organization.phone,
+    category: organization.category,
+    facebookUrl: organization.facebookUrl,
+  };
+}
+
+/**
+ * The engine's result in the shape of the older discovery record
+ * (contactDiscoveryService.present/applyResult). An email found on their
+ * own site fills the email field as before; one found only by web search
+ * waits for a person to confirm it.
+ */
+function toLegacy(result, { facebookUrl = null } = {}) {
+  const now = new Date().toISOString();
+  const emails = result.candidates.filter((c) => c.kind === 'email' && c.verification !== 'no_mx')
+    .sort((a, b) => (RANK[b.confidence] - RANK[a.confidence]) || ((b.details?.preferred ? 1 : 0) - (a.details?.preferred ? 1 : 0)));
+  const usable = emails.filter((c) => c.source === 'website' && RANK[c.confidence] >= RANK.likely);
+  const best = usable[0] || null;
+  const facebooks = result.candidates.filter((c) => c.kind === 'facebook').sort((a, b) => RANK[b.confidence] - RANK[a.confidence]);
+  const fb = facebooks[0] || null;
+  let facebook = null;
+  if (facebookUrl) facebook = { url: facebookUrl, match: 'on_record' };
+  else if (fb) {
+    let match = 'uncertain';
+    if (fb.source === 'google_places') match = 'google_listing';
+    else if (fb.source === 'website' && RANK[fb.confidence] >= RANK.likely) match = 'linked_from_website';
+    facebook = {
+      url: fb.url, match, sourceUrl: fb.sourceUrl, confidence: fb.confidence, others: facebooks.slice(1, 4).map((f) => f.url),
+    };
+  }
+  const site = result.website || {};
+  let status;
+  if (best) status = 'found';
+  else if (emails.length) status = 'needs_review';
+  else if (['failed', 'blocked'].includes(site.status) && !result.outcome.contactable) status = 'failed';
+  else if (!site.url || site.status === 'social_only') status = 'needs_review';
+  else status = 'none_found';
+
+  return {
+    status,
+    checkedAt: now,
+    email: best?.value || null,
+    emailSourceUrl: best?.sourceUrl || null,
+    emailSource: best ? best.source : null,
+    candidates: emails.slice(0, 5).map((c) => ({
+      email: c.value, sourceUrl: c.sourceUrl, via: c.details?.via || c.source, sameDomain: Boolean(c.details?.sameDomain), freeProvider: Boolean(c.details?.freeProvider), preferred: Boolean(c.details?.preferred), confidence: c.confidence, source: c.source,
+    })),
+    rejected: [],
+    pages: (site.pages || []).map((p) => ({
+      url: p.url, ok: p.ok, status: p.status || null, error: p.ok ? null : (p.error || null),
+    })),
+    website: site.url ? {
+      url: site.url, finalUrl: site.finalUrl || null, reachable: site.status === 'ok', secure: site.secure ?? null, error: site.error || null, errorKind: site.errorKind || null, checkedAt: now, standalone: site.status !== 'social_only', foundVia: site.foundVia || null,
+    } : null,
+    facebook,
+    summary: result.outcome.summary,
+    engine: 'v2',
+    outcome: result.outcome,
+    steps: result.steps,
+  };
+}
+
+/** Runs the engine for a business that isn't saved yet (search results). */
+async function researchFacts(facts, { agencyId, userId = null }) {
+  const runKey = crypto.randomUUID(); // groups this check's spend for the per-business budget
+  const result = await limited(() => researchBusiness(facts, {
+    search: getSearchProvider(),
+    spend: spenderFor({ agencyOrganizationId: agencyId, researchRunId: runKey, userId }),
+  }));
+  return { result, legacy: toLegacy(result, { facebookUrl: null }) };
+}
+
+/** After a research run: Instagram and other confirmed profiles go into socialLinks for older screens. */
+async function mirrorProfiles(organization) {
+  const points = await ContactPoint.findAll({ where: { organizationId: organization.id, status: 'active', isPrimary: true, confidence: 'confirmed' } });
+  const links = Array.isArray(organization.socialLinks) ? [...organization.socialLinks] : [];
+  let changed = false;
+  for (const p of points) {
+    if (!['instagram', 'tiktok', 'youtube', 'yelp'].includes(p.kind)) continue; // eslint-disable-line no-continue
+    if (links.some((l) => l.platform === p.kind)) continue; // eslint-disable-line no-continue
+    links.push({ platform: p.kind, url: p.url || p.value });
+    changed = true;
+  }
+  if (changed) await organization.update({ socialLinks: links });
+}
+
+/** Stores a finished result: ContactPoints, the older discovery record and the run. */
+async function storeResult(organization, result, {
+  agencyId, run = null, userId = null, trigger = 'auto',
+}) {
+  await contactPoints.saveCandidates(organization, result.candidates, { agencyId, researchRunId: run?.id || null });
+  // eslint-disable-next-line global-require
+  const { applyResult } = require('../sales/contactDiscoveryService');
+  const updated = await applyResult(organization, toLegacy(result, { facebookUrl: organization.facebookUrl }), { userId, trigger });
+  await mirrorProfiles(updated);
+  if (run) {
+    await run.update({
+      status: result.outcome.contactable || result.candidates.length ? 'done' : 'partial',
+      steps: result.steps,
+      outcome: { ...result.outcome, website: result.website ? { url: result.website.url, status: result.website.status, foundVia: result.website.foundVia, pagesChecked: result.website.pagesChecked } : null },
+      summary: result.outcome.summary,
+      costMicros: result.costMicros,
+      finishedAt: new Date(),
+    });
+  }
+  return updated;
+}
+
+/** The job: research one business and store what was found. */
+async function runJob({
+  runId, organizationId, agencyId, userId = null, trigger = 'auto',
+}) {
+  const organization = await Organization.findOne({ where: { id: organizationId, managingAgencyOrganizationId: agencyId } });
+  const run = runId ? await ResearchRun.findByPk(runId) : null;
+  if (!organization) {
+    if (run) await run.update({ status: 'skipped', summary: 'The business was removed.', finishedAt: new Date() });
+    return { skipped: true };
+  }
+  if (run) await run.update({ status: 'running', startedAt: new Date() });
+  try {
+    const result = await limited(() => researchBusiness(factsFor(organization), {
+      search: getSearchProvider(),
+      spend: spenderFor({
+        agencyOrganizationId: agencyId, organizationId, researchRunId: run?.id || null, userId,
+      }),
+    }));
+    await storeResult(organization, result, {
+      agencyId, run, userId, trigger,
+    });
+    return { status: run?.status || 'done' };
+  } catch (err) {
+    if (run) await run.update({ status: 'failed', error: String(err.message || err).slice(0, 1000), finishedAt: new Date() });
+    // The business keeps a readable state; the job's own retry may still succeed.
+    await organization.update({
+      emailDiscovery: {
+        ...(organization.emailDiscovery || {}), status: 'failed', checkedAt: new Date().toISOString(), summary: 'The check stopped unexpectedly. Retry it.',
+      },
+    });
+    throw err;
+  }
+}
+
+defineJob(JOB, runJob, { concurrency: 2, retryLimit: 1, expireInSeconds: 180 });
+
+/**
+ * Marks the business as being checked and queues a research run. A run
+ * already waiting or running for this business is reused, not doubled.
+ */
+async function startResearch(organization, { agencyId, userId = null, trigger = 'auto' }) {
+  const active = await ResearchRun.findOne({
+    where: { organizationId: organization.id, status: { [Op.in]: ['queued', 'running'] }, createdAt: { [Op.gte]: new Date(Date.now() - STALE_RUN_MS) } },
+    order: [['createdAt', 'DESC']],
+  });
+  if (active) return active;
+  const run = await ResearchRun.create({
+    agencyOrganizationId: agencyId, organizationId: organization.id, trigger, status: 'queued', startedByUserId: userId,
+  });
+  await organization.update({
+    emailDiscovery: {
+      ...(organization.emailDiscovery || {}), status: 'checking', startedAt: new Date().toISOString(), summary: 'Researching: their listing, website and public profiles…', runId: run.id,
+    },
+  });
+  await enqueue(JOB, {
+    runId: run.id, organizationId: organization.id, agencyId, userId, trigger,
+  }, { key: organization.id });
+  return run;
+}
+
+/** Latest run for a business, for progress and the "what was checked" list. */
+async function latestRun(organizationId) {
+  const run = await ResearchRun.findOne({ where: { organizationId }, order: [['createdAt', 'DESC']] });
+  if (!run) return null;
+  return {
+    id: run.id, status: run.status, trigger: run.trigger, steps: run.steps, outcome: run.outcome, summary: run.summary, cost: run.costMicros / 1000000, createdAt: run.createdAt, finishedAt: run.finishedAt,
+  };
+}
+
+module.exports = {
+  JOB, startResearch, runJob, researchFacts, storeResult, toLegacy, latestRun, factsFor,
+};

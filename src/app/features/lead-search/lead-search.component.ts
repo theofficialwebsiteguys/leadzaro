@@ -6,7 +6,7 @@ import { Lead, LeadSearchResult, PlaceDetails, SearchCategory, SearchOptions, Se
 import { LeadService } from '../../core/services/lead.service';
 import { SalesService } from '../../core/services/sales.service';
 import { SettingsService } from '../../core/services/settings.service';
-import { ContactResearch, DISCOVERY_LABELS, DISCOVERY_TONES, DiscoveryStatus, PossibleDuplicate, facebookSearchUrl } from '../../core/models/sales.model';
+import { ContactResearch, DISCOVERY_LABELS, DISCOVERY_TONES, DiscoveryStatus, PossibleDuplicate, SavedSearch, facebookSearchUrl } from '../../core/models/sales.model';
 import { IconComponent } from '../../shared/icon/icon.component';
 import { GoogleSearchComponent } from '../../shared/google-search/google-search.component';
 import { DialogComponent } from '../../shared/dialog/dialog.component';
@@ -64,6 +64,12 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
   readonly searchError = signal('');
   readonly showExisting = signal(false);
   readonly noWebsiteOnly = signal(false);
+  /** Leave out businesses seen in an earlier search or set aside as not a fit (V2). */
+  readonly hideSeen = signal(false);
+  /** Pages of Google results per search (1–3); "Show more" asks for the next. */
+  readonly depth = signal(1);
+  readonly savedSearches = signal<SavedSearch[]>([]);
+  readonly activeSavedSearch = signal<string | null>(null);
   readonly selected = signal<Set<string>>(new Set());
 
   /** Search result id → the lead it became (or already was). */
@@ -117,7 +123,9 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
 
   readonly items = computed(() => this.results()?.items ?? []);
   readonly existingCount = computed(() => this.items().filter((l) => this.isExisting(l)).length);
-  readonly visible = computed(() => this.items().filter((l) => (this.showExisting() || !this.isExisting(l)) && (!this.noWebsiteOnly() || !l.website)));
+  readonly visible = computed(() => this.items().filter((l) => (this.showExisting() || !this.isExisting(l)) && (!this.noWebsiteOnly() || !l.website)
+    && (!this.hideSeen() || !this.seenBefore(l))));
+  readonly seenCount = computed(() => this.items().filter((l) => this.seenBefore(l)).length);
   readonly selectable = computed(() => this.visible().filter((l) => !this.opportunityFor()[l.id]));
   readonly allSelected = computed(() => this.selectable().length > 0 && this.selectable().every((l) => this.selected().has(l.id)));
   readonly selectedCount = computed(() => this.selectable().filter((l) => this.selected().has(l.id)).length);
@@ -136,6 +144,7 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
       this.router.navigate(['/app/qualify'], { replaceUrl: true });
       return;
     }
+    this.loadSavedSearches();
     this.leadService.searchOptions().subscribe({
       next: (res) => {
         this.options.set(res.data);
@@ -275,8 +284,15 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
     writeStorage(DEMO_STORAGE_KEY, String(next));
   }
 
-  find(): void {
+  /** Runs the search again for the next page of Google results. */
+  findMore(): void {
+    this.find(Math.min(this.depth() + 1, 3), true);
+  }
+
+  find(depth = 1, keepSelection = false): void {
     if (!this.canSearch()) return;
+    this.depth.set(depth);
+    if (!keepSelection) this.activeSavedSearch.set(null);
     const s = this.sel();
     writeStorage(LAST_SEARCH_KEY, JSON.stringify(s));
     this.lastSearch.set({ ...s });
@@ -298,6 +314,8 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
       minRating: s.minRating ? Number(s.minRating) : null,
       minReviews: s.minReviews ? Number(s.minReviews) : null,
       demo: this.demoMode(),
+      depth,
+      savedSearchId: this.activeSavedSearch(),
     }).subscribe({
       next: (res) => {
         this.results.set(res.data);
@@ -317,6 +335,64 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
         this.loading.set(false);
         this.results.set(null);
         this.searchError.set(err.error?.message || 'The search didn’t work. Try again in a moment.');
+      },
+    });
+  }
+
+  /** Seen in an earlier search (not this sitting) or set aside as not a fit, and not already a lead. */
+  seenBefore(lead: Lead): boolean {
+    return Boolean(lead.seen && lead.seen.status !== 'saved' && !lead.pipeline);
+  }
+
+  seenLabel(lead: Lead): string {
+    if (lead.seen?.status === 'dismissed') return 'Not a fit';
+    return lead.seen ? 'Seen ' + new Date(lead.seen.firstSeenAt).toLocaleDateString() : '';
+  }
+
+  /** "Not a fit": set aside so later searches can hide it. */
+  dismiss(lead: Lead): void {
+    const id = lead.googlePlaceId || lead.id;
+    const undo = lead.seen?.status === 'dismissed';
+    this.sales.dismissResult(id, undo).subscribe({
+      next: () => this.patchItem(lead.id, { seen: undo ? null : { status: 'dismissed', firstSeenAt: lead.seen?.firstSeenAt ?? new Date().toISOString() } }),
+    });
+  }
+
+  private patchItem(id: string, changes: Partial<Lead>): void {
+    const r = this.results();
+    if (!r) return;
+    this.results.set({ ...r, items: r.items.map((l) => (l.id === id ? { ...l, ...changes } : l)) });
+  }
+
+  loadSavedSearches(): void {
+    this.sales.savedSearches().subscribe({ next: (res) => this.savedSearches.set(res.searches), error: () => undefined });
+  }
+
+  /** Saves the current choices under a name, to run again later and continue where it left off. */
+  saveCurrentSearch(): void {
+    const name = globalThis.prompt('Name this search (e.g. “Rockland salons, no website”)', this.searchQueryLabel().slice(0, 80));
+    if (!name?.trim()) return;
+    this.sales.saveSearch(name.trim(), { selection: this.sel(), hideSeen: this.hideSeen() }).subscribe({
+      next: (res) => { this.savedSearches.set(res.searches); this.activeSavedSearch.set(res.id); },
+    });
+  }
+
+  /** Runs a saved search, hiding what the team has already seen ("continue"). */
+  runSavedSearch(id: string): void {
+    const saved = this.savedSearches().find((s) => s.id === id);
+    if (!saved) return;
+    const selection = (saved.params as { selection?: SearchSelection }).selection;
+    if (selection) this.sel.set({ ...emptySelection(), ...selection });
+    this.hideSeen.set(true);
+    this.activeSavedSearch.set(id);
+    this.find(1, true);
+  }
+
+  removeSavedSearch(id: string): void {
+    this.sales.deleteSearch(id).subscribe({
+      next: (res) => {
+        this.savedSearches.set(res.searches);
+        if (this.activeSavedSearch() === id) this.activeSavedSearch.set(null);
       },
     });
   }
@@ -459,7 +535,7 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
 
   /** Runs email checks for the selected unsaved results that have a website, three at a time. */
   async findEmailsForSelected(): Promise<void> {
-    const leads = this.selectable().filter((l) => this.selected().has(l.id) && l.website && !this.contactFor(l));
+    const leads = this.selectable().filter((l) => this.selected().has(l.id) && !this.contactFor(l));
     if (!leads.length || this.bulkBusy()) return;
     this.bulkBusy.set('email');
     const queue = [...leads];
@@ -526,7 +602,7 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
   }
 
   resolvedPhone(lead: Lead): string | null {
-    if (lead.source !== 'google') return lead.phone ?? null;
+    if (lead.phone || lead.source !== 'google') return lead.phone ?? null;
     return this.revealedPhone().get(lead.googlePlaceId || lead.id) ?? null;
   }
 

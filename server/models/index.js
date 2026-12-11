@@ -86,6 +86,12 @@ const SalesGoal = require('./SalesGoal')(sequelize);
 const WorkCredit = require('./WorkCredit')(sequelize);
 const WorkSession = require('./WorkSession')(sequelize);
 const ResearchClaim = require('./ResearchClaim')(sequelize);
+// Leadzaro V2 research engine (ADR 0019)
+const ContactPoint = require('./ContactPoint')(sequelize);
+const ResearchRun = require('./ResearchRun')(sequelize);
+const ApiUsageEvent = require('./ApiUsageEvent')(sequelize);
+const SavedSearch = require('./SavedSearch')(sequelize);
+const DiscoveredPlace = require('./DiscoveredPlace')(sequelize);
 
 const models = {
   User,
@@ -169,6 +175,11 @@ const models = {
   WorkCredit,
   WorkSession,
   ResearchClaim,
+  ContactPoint,
+  ResearchRun,
+  ApiUsageEvent,
+  SavedSearch,
+  DiscoveredPlace,
 };
 
 // Run associations

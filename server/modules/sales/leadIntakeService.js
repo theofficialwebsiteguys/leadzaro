@@ -303,6 +303,8 @@ async function createNewLead(ctx, input, leadData, email) {
     // eslint-disable-next-line no-console
     console.error(`[sales] email discovery could not start: ${err.name}`);
   }
+  // eslint-disable-next-line global-require
+  await require('../research/discoveryService').markSaved(ctx.agencyId, leadData.googlePlaceId, organization.id).catch(() => {});
   return {
     opportunityId: opportunity.id, created: true, discovery, qualificationStatus: qualifying ? 'draft' : null,
   };

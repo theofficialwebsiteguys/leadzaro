@@ -6,6 +6,7 @@ const {
 } = require('../../models');
 const { recordAudit } = require('../../core/audit/auditService');
 const { notify } = require('../../core/notifications/notificationService');
+const { runInBackground } = require('../../core/jobs/background');
 const {
   QUALIFICATION_LABELS, IN_QUALIFICATION, STAGE_LABELS, LIFECYCLE_LABELS, lifecycleOf,
 } = require('../../core/crm/pipelineCatalog');
@@ -615,6 +616,16 @@ async function getQualification(ctx, opportunityId) {
 
 function assertEditable(ctx, opportunity) {
   if (!canEdit(ctx, opportunity)) throw invalid('Only the person researching this lead (or a manager) can change it.', 403);
+}
+
+/**
+ * Access to a lead's contact methods (V2): anyone who can read the lead sees
+ * them; changing them needs leads.update, or being its qualifier (or a manager).
+ */
+async function assertLeadAccess(ctx, opportunityId, { write = false } = {}) {
+  const opportunity = await load(ctx, opportunityId);
+  if (write && !canEdit(ctx, opportunity) && !ctx.can('leads.update')) throw invalid('Only the person researching this lead (or a manager) can change it.', 403);
+  return opportunity;
 }
 
 /**
@@ -1246,6 +1257,15 @@ async function createNew(ctx, data, {
   const cached = leadData.googlePlaceId ? contactDiscovery.cachedForPlace(leadData.googlePlaceId) : null;
   if (cached) orgUpdates.emailDiscovery = { ...cached, trigger: 'search', checkedBy: ctx.userId };
   if (Object.keys(orgUpdates).length) await organization.update(orgUpdates, { transaction });
+  // Its findings are also kept as contact methods to confirm (V2), once the business is saved,
+  // and the search result is marked as saved so later searches can skip it.
+  const raw = cached ? contactDiscovery.cachedRawForPlace(leadData.googlePlaceId) : null;
+  transaction.afterCommit(() => runInBackground('after qualified lead saved', async () => {
+    /* eslint-disable global-require */
+    await require('../research/discoveryService').markSaved(ctx.agencyId, leadData.googlePlaceId, organization.id);
+    if (raw) await require('../research/contactPointService').saveCandidates(organization, raw.candidates, { agencyId: ctx.agencyId });
+    /* eslint-enable global-require */
+  }));
 
   let research = withSubmissionKey(initialResearch(leadData), submissionKey);
   if (confirmedSeparate?.length) research.duplicateCheck = { matches: confirmedSeparate, confirmedSeparateBy: ctx.userId, at: new Date().toISOString() };
@@ -1537,6 +1557,7 @@ async function myDrafts(ctx) {
 }
 
 module.exports = {
+  assertLeadAccess,
   createQualified,
   checkExisting,
   resolveReview,
