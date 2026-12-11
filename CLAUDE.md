@@ -6,7 +6,8 @@ Operating rules for Claude Code in this repository. These are permanent and appl
 
 1. `docs/planning/02_MASTER_PRODUCT_SYSTEM_ARCHITECTURE.md` is the authoritative Leadzaro product and architecture specification. Architecture and product decisions must conform to it.
 2. `docs/planning/03_CLAUDE_MASTER_CONTROLLER_PROMPT.md` governs implementation, testing, review loops, regression checks, and phase completion for all phased work.
-3. `docs/planning/01_REPOSITORY_AUDIT.md`, `04_PHASE_1_IMPLEMENTATION_PROMPT.md`, `05_PHASE_COMPLETION_REPORT_TEMPLATE.md`, and `06_PHASES_2_TO_8_ROADMAP.md` are supporting planning documents in the same directory.
+3. **Leadzaro V2:** `LEADZARO_V2_PLAN.md` (repo root) is the source of truth for all V2 work. That covers its phases, decisions, progress checklist and lean execution style. The direction is recorded in ADR 0019.
+4. `docs/planning/01_REPOSITORY_AUDIT.md`, `04_PHASE_1_IMPLEMENTATION_PROMPT.md`, `05_PHASE_COMPLETION_REPORT_TEMPLATE.md`, and `06_PHASES_2_TO_8_ROADMAP.md` are supporting planning documents in the same directory.
 
 ## Permanent requirements
 
