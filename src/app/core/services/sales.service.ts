@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import {
-  BillingSummary, CatalogProduct, Channels, ContactPoint, ContactResearch, PastedItem, ResearchRunSummary, SavedSearch, Conversation, ConversationCounts, EmailDraft, IntroDraft, Handoff, HandoffData, LeadList, LeadNote, MessageTemplate, PaymentRequest,
+  BillingSummary, Brand, CatalogProduct, Channels, DraftAdjust, FindingsResponse, ContactPoint, ContactResearch, PastedItem, ResearchRunSummary, SavedSearch, Conversation, ConversationCounts, EmailDraft, IntroDraft, Handoff, HandoffData, LeadList, LeadNote, MessageTemplate, PaymentRequest,
   Qualification, QueueItem, RenderedMessage, SalesPayment, SalesReport, StripeClientMatches, StripeCustomer, StripeCustomerLink, StripeStatus, TodayData, UserRef, Workspace,
 } from '../models/sales.model';
 
@@ -98,7 +98,18 @@ export class SalesService {
   deleteSearch(id: string) { return this.send<{ searches: SavedSearch[] }>('delete', `/searches/${id}`); }
   dismissResult(placeId: string, undo = false) { return this.send<{ status: string }>('post', `/search-results/${encodeURIComponent(placeId)}/dismiss`, { undo }); }
   updateOutreachReason(id: string, body: { reason: string; evidence?: string }) { return this.send<{ outreachReason: string | null; outreachEvidence: string | null }>('put', `/leads/${id}/outreach-reason`, body); }
-  draftIntro(id: string, contactId: string | null = null) { return this.send<IntroDraft>('post', `/leads/${id}/draft-intro`, { contactId }); }
+  draftIntro(id: string, contactId: string | null = null, opts: { regenerate?: boolean; adjust?: DraftAdjust | null; template?: boolean } = {}) {
+    return this.send<IntroDraft>('post', `/leads/${id}/draft-intro`, { contactId, ...opts });
+  }
+  // Opportunities (V2 Findings) and brands
+  findings(id: string) { return this.get<FindingsResponse>(`/leads/${id}/findings`); }
+  reviewFinding(id: string, findingId: string, action: 'confirm' | 'dismiss' | 'restore') { return this.send<FindingsResponse>('post', `/leads/${id}/findings/${findingId}/${action}`); }
+  addFinding(id: string, body: { observation: string; category?: string; evidence?: string }) { return this.send<FindingsResponse>('post', `/leads/${id}/findings`, body); }
+  analyzeFindings(id: string) { return this.send<FindingsResponse>('post', `/leads/${id}/findings/analyze`); }
+  brands() { return this.get<{ brands: Brand[] }>('/brands'); }
+  createBrand(body: Partial<Brand>) { return this.send<{ brand: Brand }>('post', '/brands', body); }
+  updateBrand(brandId: string, body: Partial<Brand>) { return this.send<{ brand: Brand }>('put', `/brands/${brandId}`, body); }
+  setLeadBrand(id: string, brandId: string) { return this.send<{ brandId: string; brandName: string }>('put', `/leads/${id}/brand`, { brandId }); }
   saveEmailDraft(id: string, body: { subject?: string; body?: string; to?: string | null; clear?: boolean }) { return this.send<{ emailDraft: EmailDraft | null }>('put', `/leads/${id}/email-draft`, body); }
 
   // Outreach

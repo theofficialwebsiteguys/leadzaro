@@ -324,6 +324,9 @@ async function researchBusiness(facts, { search = null, spend = async () => true
     candidates: ctx.candidates,
     signals: merged?.signals || null,
     jsonLd: merged?.jsonLd || null,
+    title: merged?.title || null,
+    excerpt: merged?.excerpt || null,
+    searched: Boolean(search?.configured) && ran > 0,
     steps,
     costMicros,
     outcome: {

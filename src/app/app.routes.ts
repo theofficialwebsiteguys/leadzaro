@@ -225,6 +225,7 @@ export const routes: Routes = [
             canDeactivate: [unsavedChangesGuard],
             loadComponent: () => import('./features/settings/sections/sales-kit-settings.component').then((m) => m.SalesKitSettingsComponent),
           },
+          { path: 'brands', loadComponent: () => import('./features/settings/sections/brand-settings.component').then((m) => m.BrandSettingsComponent) },
           { path: 'team', loadComponent: () => import('./features/settings/sections/team-settings.component').then((m) => m.TeamSettingsComponent) },
           // Chain filter for qualifying searches (ADR 0017).
           { path: 'search-filters', loadComponent: () => import('./features/settings/sections/search-filters-settings.component').then((m) => m.SearchFiltersSettingsComponent) },

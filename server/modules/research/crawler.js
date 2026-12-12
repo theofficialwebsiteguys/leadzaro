@@ -163,6 +163,7 @@ function mergeFacts(facts) {
     forms,
     jsonLd: facts.find((f) => f.jsonLd?.name)?.jsonLd || null,
     title: facts[0]?.title || null,
+    excerpt: facts[0]?.excerpt || null,
     signals: {
       ...signals, builders: [...signals.builders], booking: [...signals.booking], ordering: [...signals.ordering], ecommerce: [...signals.ecommerce],
     },

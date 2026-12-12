@@ -70,6 +70,7 @@ export class SettingsComponent {
       { path: 'account', label: 'My account', icon: 'user', hint: 'Profile, sign-in and your access', visible: true },
       { path: 'workspace', label: 'Workspace', icon: 'folder', hint: 'Company details and shared defaults', visible: employee },
       { path: 'sales-kit', label: 'Sales kit & goals', icon: 'note', hint: 'Services, prices, portfolio, pitch, client goal', visible: employee },
+      { path: 'brands', label: 'Brands', icon: 'outreach', hint: 'Who outreach comes from: services, voice, signature', visible: employee && this.org.hasPermission('workspace.manage') },
       { path: 'team', label: 'Team & access', icon: 'users', hint: 'Members, roles and invitations', visible: employee },
       { path: 'search-filters', label: 'Search filters', icon: 'funnel', hint: 'Chains left out of qualifying searches', visible: employee && ['qualification.work', 'leads.search', 'leads.assign', 'workspace.manage'].some((k) => this.org.hasPermission(k)) },
       { path: 'sales', label: 'Sales preferences', icon: 'target', hint: 'Search defaults, signature, goals', visible: employee && this.org.hasPermission('leads.read') },

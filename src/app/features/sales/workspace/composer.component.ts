@@ -4,7 +4,7 @@ import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { SalesService, actionKey } from '../../../core/services/sales.service';
 import { SettingsService } from '../../../core/services/settings.service';
-import { IntroDraft, MessageTemplate, PreviousEmail, TEMPLATE_CATEGORIES, UserRef, Workspace } from '../../../core/models/sales.model';
+import { DraftAdjust, IntroDraft, MessageTemplate, PreviousEmail, TEMPLATE_CATEGORIES, UserRef, Workspace } from '../../../core/models/sales.model';
 import { suggestDate, toLocalInput } from '../shared/sales-format';
 
 const PLACEHOLDER = /\{\{\s*([a-z_]+)\s*\}\}/g;
@@ -45,6 +45,18 @@ function price(cents: number | null, billing: string | null): string {
         @if (drafting()) { <p class="form-hint"><span class="spinner spinner-sm"></span> Writing a draft from the facts on file…</p> }
         @if (draftInfo()) { <p class="form-hint">{{ draftInfo() }}</p> }
         @for (w of warnings(); track w) { <div class="alert alert-warning">{{ w }}</div> }
+        @if (origin() === 'ai') {
+          <div class="ai-bar">
+            <span class="form-hint">Written by AI from the opportunities on file. Read every line before sending.</span>
+            <span class="ai-actions">
+              <button type="button" class="link-btn" (click)="generateDraft({ adjust: 'shorter', regenerate: true })" [disabled]="drafting()">Shorter</button>
+              <button type="button" class="link-btn" (click)="generateDraft({ adjust: 'friendlier', regenerate: true })" [disabled]="drafting()">Friendlier</button>
+              <button type="button" class="link-btn" (click)="generateDraft({ adjust: 'more_direct', regenerate: true })" [disabled]="drafting()">More direct</button>
+              <button type="button" class="link-btn" (click)="generateDraft({ regenerate: true })" [disabled]="drafting()">New version</button>
+              <button type="button" class="link-btn" (click)="generateDraft({ template: true })" [disabled]="drafting()">Standard template</button>
+            </span>
+          </div>
+        }
       }
       <div class="row2">
         <div class="form-group">
@@ -109,6 +121,17 @@ function price(cents: number | null, billing: string | null): string {
         </details>
       }
 
+      @if (intro() && otherChannels().length) {
+        <details class="evidence">
+          <summary>Also written for {{ otherChannelsLabel() }}</summary>
+          @for (c of otherChannels(); track c.key) {
+            <div class="other"><div class="other-head"><strong>{{ c.label }}</strong><button type="button" class="btn btn-ghost btn-sm" (click)="copy(c.key, c.text)">{{ copied() === c.key ? 'Copied' : 'Copy' }}</button></div>
+              <p class="other-text">{{ c.text }}</p></div>
+          }
+          <p class="form-hint">Paste it into their page or form yourself, then record it with the outcome buttons. Leadzaro never sends these for you.</p>
+        </details>
+      }
+
       <details class="next">
         <summary>@if (followUp()) { Schedule the follow-up ({{ nextLabel() }}) } @else { Follow-up: {{ nextAt ? nextLabel() : 'kept as already set' }} }</summary>
         <div class="row2">
@@ -166,6 +189,12 @@ function price(cents: number | null, billing: string | null): string {
     .evidence { font-size: .8rem; summary { cursor: pointer; color: var(--text-secondary); }
       dl { display: grid; grid-template-columns: 140px 1fr; gap: 4px 10px; margin: 8px 0 4px; } dt { color: var(--text-muted); } dd { margin: 0; overflow-wrap: anywhere; } .src { color: var(--text-muted); } }
     .owner { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .ai-bar { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .ai-actions { display: inline-flex; gap: 10px; flex-wrap: wrap; }
+    .link-btn { border: none; background: none; padding: 0; cursor: pointer; font: inherit; font-size: .75rem; color: var(--primary-dark); &:hover { text-decoration: underline; } &:disabled { opacity: .5; } }
+    .other { border-top: 1px solid var(--border); padding-top: 6px; margin-top: 6px; }
+    .other-head { display: flex; justify-content: space-between; align-items: center; }
+    .other-text { white-space: pre-wrap; margin: 4px 0 0; }
   `],
 })
 export class ComposerComponent implements OnInit {
@@ -202,6 +231,20 @@ export class ComposerComponent implements OnInit {
   readonly draftInfo = signal('');
   readonly evidence = signal<IntroDraft['evidence']>([]);
   readonly warnings = signal<string[]>([]);
+  /** V2: who wrote the draft, and its versions for the other channels. */
+  readonly origin = signal<'ai' | 'template' | null>(null);
+  readonly channelDrafts = signal<IntroDraft['channels']>(null);
+  readonly copied = signal('');
+  readonly otherChannels = computed(() => {
+    const c = this.channelDrafts();
+    if (!c) return [] as { key: string; label: string; text: string }[];
+    return [
+      { key: 'facebook', label: 'Facebook message', text: c.facebook },
+      { key: 'instagram', label: 'Instagram message', text: c.instagram },
+      { key: 'contact_form', label: 'Contact form', text: c.contact_form },
+    ].filter((x) => x.text);
+  });
+  readonly otherChannelsLabel = computed(() => this.otherChannels().map((c) => c.label.replace(' message', '')).join(', '));
   readonly repeat = signal<{ message: string; previous: PreviousEmail[] } | null>(null);
   kitChoice = '';
   private lastAction: 'send' | 'external' = 'send';
@@ -334,23 +377,29 @@ export class ComposerComponent implements OnInit {
     setTimeout(() => { this.kitChoice = ''; });
   }
 
-  /** A fresh, editable draft built only from facts on file. */
-  generateDraft(): void {
+  /** A fresh, editable draft built only from facts on file (AI-written when AI is on). */
+  generateDraft(opts: { regenerate?: boolean; adjust?: DraftAdjust; template?: boolean } = {}): void {
     this.drafting.set(true);
     this.error.set('');
     const contactId = this.recipients().find((r) => r.value === this.recipient)?.contactId ?? null;
-    this.sales.draftIntro(this.ws().opportunity.id, contactId).subscribe({
+    this.sales.draftIntro(this.ws().opportunity.id, contactId, opts).subscribe({
       next: (draft) => {
         this.drafting.set(false);
         this.subject = draft.subject;
         this.body = draft.body;
         this.evidence.set(draft.evidence);
         this.warnings.set(draft.warnings);
+        this.origin.set(draft.origin ?? 'template');
+        this.channelDrafts.set(draft.channels ?? null);
         this.draftInfo.set('');
         this.saveDraft();
       },
       error: (err) => { this.drafting.set(false); this.error.set(err.error?.message || 'The draft couldn’t be prepared — write it yourself or try again.'); },
     });
+  }
+
+  copy(key: string, text: string): void {
+    navigator.clipboard?.writeText(text).then(() => { this.copied.set(key); setTimeout(() => this.copied.set(''), 2000); }, () => this.error.set('Couldn’t copy — select the text and copy it yourself.'));
   }
 
   /** Keeps the draft on the lead so a teammate sees it. Never sends. */

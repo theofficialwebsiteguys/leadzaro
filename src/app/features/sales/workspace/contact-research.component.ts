@@ -5,6 +5,7 @@ import { SalesService } from '../../../core/services/sales.service';
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { EmailSourceComponent } from '../../../shared/email-source/email-source.component';
 import { ContactMethodsComponent } from './contact-methods.component';
+import { OpportunitiesComponent } from './opportunities.component';
 import { ContactResearch, DISCOVERY_TONES, OutreachObservation, Workspace, facebookSearchUrl } from '../../../core/models/sales.model';
 
 const FACEBOOK_MATCH: Record<string, string> = {
@@ -24,7 +25,7 @@ const FACEBOOK_MATCH: Record<string, string> = {
 @Component({
   selector: 'app-contact-research',
   standalone: true,
-  imports: [FormsModule, DatePipe, IconComponent, EmailSourceComponent, ContactMethodsComponent],
+  imports: [FormsModule, DatePipe, IconComponent, EmailSourceComponent, ContactMethodsComponent, OpportunitiesComponent],
   template: `
     @let w = ws();
     @let r = research();
@@ -117,6 +118,7 @@ const FACEBOOK_MATCH: Record<string, string> = {
     </section>
 
     <app-contact-methods [opportunityId]="w.opportunity.id" [canEdit]="w.permissions.editBusiness" [refresh]="refreshTick()" (changed)="changed.emit()" />
+    <app-opportunities [opportunityId]="w.opportunity.id" [canEdit]="w.permissions.editBusiness" [refresh]="refreshTick()" (changed)="changed.emit()" />
 
     @if (!closed()) {
       <section class="card side-card" aria-label="Reason to reach out">

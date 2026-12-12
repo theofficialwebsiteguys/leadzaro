@@ -282,6 +282,12 @@ function extractPage(html, pageUrl, siteDomain) {
   return {
     pageUrl,
     title: reload('title').first().text().trim().slice(0, 200) || null,
+    // What the page says about the business, for personal outreach (untrusted text).
+    excerpt: [
+      reload('meta[name="description"]').attr('content') || '',
+      reload('h1, h2').slice(0, 4).map((_, el) => reload(el).text().replace(/\s+/g, ' ').trim()).get().join(' · '),
+      text.slice(0, 600),
+    ].filter(Boolean).join('\n').slice(0, 1200),
     emails: emails.sort((a, b) => emailRank(b) - emailRank(a)),
     rejectedEmails: rejected.slice(0, 10),
     phones: [...new Map(phones.map((p) => [p.phone.replace(/\D/g, ''), p])).values()],

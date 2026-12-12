@@ -92,6 +92,9 @@ const ResearchRun = require('./ResearchRun')(sequelize);
 const ApiUsageEvent = require('./ApiUsageEvent')(sequelize);
 const SavedSearch = require('./SavedSearch')(sequelize);
 const DiscoveredPlace = require('./DiscoveredPlace')(sequelize);
+// Leadzaro V2 brands, findings and drafts (ADR 0019)
+const Brand = require('./Brand')(sequelize);
+const Finding = require('./Finding')(sequelize);
 
 const models = {
   User,
@@ -180,6 +183,8 @@ const models = {
   ApiUsageEvent,
   SavedSearch,
   DiscoveredPlace,
+  Brand,
+  Finding,
 };
 
 // Run associations

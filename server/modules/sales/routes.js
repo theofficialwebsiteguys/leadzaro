@@ -6,7 +6,7 @@ const {
   resolveContext, requirePermission, requireAnyPermission, requireEmployeeMembership,
 } = require('../../core/authorization/context');
 const { success, error } = require('../../utils/response');
-const { OrganizationMembership, User } = require('../../models');
+const { OrganizationMembership, Organization, User } = require('../../models');
 const { context } = require('./salesCommon');
 const opportunityService = require('../crm/opportunityService');
 const workspace = require('./workspaceService');
@@ -35,6 +35,10 @@ const contactPoints = require('../research/contactPointService');
 const research = require('../research/researchService');
 const usage = require('../../core/usage/usageService');
 const discovery = require('../research/discoveryService');
+const findings = require('../research/findingsService');
+const analysis = require('../research/analysisService');
+const brands = require('../brands/brandService');
+const aiDraft = require('./aiDraftService');
 
 /**
  * Sales workflow API (ADR 0011), mounted at /api/v1/sales. Every route
@@ -154,6 +158,36 @@ router.post('/leads/:id/contact-points/:pointId/:action', contactWrite, handle(a
   await qualification.assertLeadAccess(ctx, req.params.id, { write: true });
   return contactPoints.reviewPoint(ctx, req.params.id, req.params.pointId, req.params.action);
 }));
+
+// ---- Opportunities seen at a business (V2 Findings), same access rules as contact methods.
+router.get('/leads/:id/findings', contactRead, handle(async (ctx, req) => {
+  await qualification.assertLeadAccess(ctx, req.params.id);
+  return findings.listForLead(ctx, req.params.id);
+}));
+router.post('/leads/:id/findings', contactWrite, handle(async (ctx, req) => {
+  await qualification.assertLeadAccess(ctx, req.params.id, { write: true });
+  return findings.addByHand(ctx, req.params.id, req.body || {});
+}));
+// Re-runs the AI explanation (paid, small): e.g. after the brand changed or a teammate added an observation.
+router.post('/leads/:id/findings/analyze', contactWrite, discoveryLimiter, handle(async (ctx, req) => {
+  const opportunity = await qualification.assertLeadAccess(ctx, req.params.id, { write: true });
+  const organization = await Organization.findByPk(opportunity.organizationId);
+  const res = await analysis.analyze(organization, { agencyId: ctx.agencyId, userId: ctx.userId });
+  return { ...(await findings.listForLead(ctx, req.params.id)), analysis: { ok: res.ok, reason: res.reason || null } };
+}));
+router.post('/leads/:id/findings/:findingId/:action', contactWrite, handle(async (ctx, req) => {
+  await qualification.assertLeadAccess(ctx, req.params.id, { write: true });
+  return findings.reviewFinding(ctx, req.params.id, req.params.findingId, req.params.action);
+}));
+
+// ---- Brands (V2): anyone working leads can see them; admins edit them.
+router.get('/brands', requireAnyPermission(['leads.read', 'outreach.read', 'qualification.work', 'workspace.manage']), handle((ctx) => brands.list(ctx)));
+router.post('/brands', requirePermission('workspace.manage'), handle((ctx, req) => brands.create(ctx, req.body || {})));
+router.put('/brands/:brandId', requirePermission('workspace.manage'), handle((ctx, req) => brands.update(ctx, req.params.brandId, req.body || {})));
+router.put('/leads/:id/brand', requireAnyPermission(['leads.update', 'outreach.create']), handle(async (ctx, req) => {
+  await qualification.assertLeadAccess(ctx, req.params.id, { write: true });
+  return brands.setLeadBrand(ctx, req.params.id, (req.body || {}).brandId);
+}));
 router.get('/research/usage', requirePermission('integrations.manage'), handle((ctx) => usage.monthSummary(ctx.agencyId)));
 
 // ---- Saved searches and "not a fit" on search results (V2)
@@ -169,7 +203,8 @@ router.post('/leads/:id/outreach-reason/notes', update, handle(async (ctx, req) 
 }));
 // Sales accepting a qualifier's handoff (ADR 0017).
 router.post('/leads/:id/accept', requirePermission('outreach.create'), handle((ctx, req) => workspace.acceptLead(ctx, req.params.id)));
-router.post('/leads/:id/draft-intro', requirePermission('outreach.read'), handle((ctx, req) => introEmail.draftIntro(ctx, req.params.id, req.body || {})));
+// AI drafts when AI is on and the user can send outreach; the standard template otherwise (V2).
+router.post('/leads/:id/draft-intro', requirePermission('outreach.read'), handle((ctx, req) => aiDraft.draft(ctx, req.params.id, req.body || {})));
 router.put('/leads/:id/email-draft', requirePermission('outreach.create'), handle((ctx, req) => introEmail.saveDraft(ctx, req.params.id, req.body || {})));
 
 // ---- Outreach from the workspace

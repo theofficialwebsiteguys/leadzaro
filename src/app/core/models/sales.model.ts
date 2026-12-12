@@ -733,7 +733,28 @@ export interface ContactResearch {
 export interface OutreachObservation { key: string; observation: string; reason: string; evidence: string }
 export interface PreviousEmail { id?: string; at: string; subject: string | null; to: string | null; status: string | null; origin?: string; user: UserRef | null }
 export interface EmailDraft { subject: string; body: string; to: string | null; savedAt: string; savedBy: UserRef | null }
-export interface IntroDraft { subject: string; body: string; evidence: { label: string; value: string; source?: string }[]; warnings: string[]; contactId: string | null }
+export interface IntroDraft {
+  subject: string; body: string; evidence: { label: string; value: string; source?: string }[]; warnings: string[]; contactId: string | null;
+  /** V2: 'ai' when written by Claude from the findings, 'template' otherwise. */
+  origin?: 'ai' | 'template'; model?: string; cached?: boolean; usedFindingIds?: string[];
+  channels?: { email: { subject: string; body: string }; facebook: string; instagram: string; contact_form: string } | null;
+}
+export type DraftAdjust = 'shorter' | 'friendlier' | 'more_direct';
+
+/** An opportunity seen at a business (V2 Finding): from a check, the AI or a teammate. */
+export interface Finding {
+  id: string; category: string; label: string; observation: string; evidence: Record<string, unknown> & { pages?: string[]; url?: string; quote?: string; checkedOn?: string };
+  confidence: 'confirmed' | 'likely' | 'possible'; source: 'check' | 'ai' | 'employee'; suggestedService: string | null; benefit: string | null; angle: string | null;
+  priority: number; status: 'suggested' | 'confirmed' | 'dismissed'; updatedAt: string;
+}
+export interface OutreachPriority { score: number; reasons: string[] }
+export interface FindingsResponse { findings: Finding[]; priority: OutreachPriority; brandId: string | null; aiEnabled: boolean; analysis?: { ok: boolean; reason: string | null } }
+
+export interface BrandService { key?: string; name: string; priceCents: number | null; billing: 'one_time' | 'monthly' | 'yearly'; description: string | null }
+export interface Brand {
+  id: string; key: string; name: string; isDefault: boolean; status: 'active' | 'inactive'; website: string | null; description: string | null; voice: string | null; signature: string | null;
+  senders: string[]; services: BrandService[]; targetIndustries: string[]; examples: { channel: string; category: string | null; text: string }[]; updatedAt: string;
+}
 
 export const DISCOVERY_LABELS: Record<DiscoveryStatus, string> = {
   not_checked: 'Not checked', checking: 'Checking…', found: 'Email found', none_found: 'No public email found', failed: 'Couldn’t check', needs_review: 'Needs manual review',

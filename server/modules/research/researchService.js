@@ -8,6 +8,11 @@ const { spenderFor } = require('../../core/usage/usageService');
 const { getSearchProvider } = require('../../core/integrations/search/searchAdapter');
 const { researchBusiness } = require('./researchEngine');
 const contactPoints = require('./contactPointService');
+const findings = require('./findingsService');
+const pagespeed = require('../../core/integrations/pagespeed/pagespeedAdapter');
+const usage = require('../../core/usage/usageService');
+const ai = require('../../core/integrations/ai/aiAdapter');
+const analysis = require('./analysisService');
 
 /**
  * Automated research for one business (Leadzaro V2, ADR 0019).
@@ -134,11 +139,12 @@ async function mirrorProfiles(organization) {
   if (changed) await organization.update({ socialLinks: links });
 }
 
-/** Stores a finished result: ContactPoints, the older discovery record and the run. */
+/** Stores a finished result: ContactPoints, opportunity checks, the older discovery record and the run. */
 async function storeResult(organization, result, {
-  agencyId, run = null, userId = null, trigger = 'auto',
+  agencyId, run = null, userId = null, trigger = 'auto', pageSpeed = null,
 }) {
   await contactPoints.saveCandidates(organization, result.candidates, { agencyId, researchRunId: run?.id || null });
+  await findings.syncChecks(organization, findings.checksFromResearch(organization, result, { pageSpeed }), { agencyId, researchRunId: run?.id || null });
   // eslint-disable-next-line global-require
   const { applyResult } = require('../sales/contactDiscoveryService');
   const updated = await applyResult(organization, toLegacy(result, { facebookUrl: organization.facebookUrl }), { userId, trigger });
@@ -147,7 +153,16 @@ async function storeResult(organization, result, {
     await run.update({
       status: result.outcome.contactable || result.candidates.length ? 'done' : 'partial',
       steps: result.steps,
-      outcome: { ...result.outcome, website: result.website ? { url: result.website.url, status: result.website.status, foundVia: result.website.foundVia, pagesChecked: result.website.pagesChecked } : null },
+      outcome: {
+        ...result.outcome,
+        website: result.website ? {
+          url: result.website.url, finalUrl: result.website.finalUrl || null, status: result.website.status, foundVia: result.website.foundVia, pagesChecked: result.website.pagesChecked, secure: result.website.secure ?? null,
+        } : null,
+        // What their homepage says and shows: read by AI analysis and drafts (untrusted text).
+        site: result.website?.status === 'ok' ? {
+          title: result.title || null, excerpt: result.excerpt || null, signals: result.signals || null, pageSpeed: pageSpeed?.ok ? pageSpeed : null,
+        } : null,
+      },
       summary: result.outcome.summary,
       costMicros: result.costMicros,
       finishedAt: new Date(),
@@ -174,9 +189,33 @@ async function runJob({
         agencyOrganizationId: agencyId, organizationId, researchRunId: run?.id || null, userId,
       }),
     }));
+    // Optional mobile speed check (free with a key), only for a site we could read.
+    let pageSpeed = null;
+    if (pagespeed.configured() && result.website?.status === 'ok') {
+      const allowed = await usage.reserve({
+        agencyOrganizationId: agencyId, provider: 'pagespeed', operation: 'mobile_score', costMicros: 0, organizationId, researchRunId: run?.id || null,
+      }).catch(() => ({ ok: false }));
+      if (allowed.ok) {
+        pageSpeed = await pagespeed.mobileScore(result.website.finalUrl || result.website.url);
+        result.steps.push({
+          key: 'pagespeed', status: pageSpeed.ok ? 'done' : 'failed', summary: pageSpeed.ok ? `Google PageSpeed (mobile): ${pageSpeed.score}/100.` : `PageSpeed check didn’t run (${pageSpeed.error}).`, at: new Date().toISOString(),
+        });
+      }
+    }
     await storeResult(organization, result, {
-      agencyId, run, userId, trigger,
+      agencyId, run, userId, trigger, pageSpeed,
     });
+    // AI wording for the opportunities (when AI is on and within budget). Never fails the job.
+    if (ai.configured()) {
+      const analysed = await analysis.analyze(organization, { agencyId, userId }).catch((err) => ({ ok: false, reason: 'error', message: err.message }));
+      const step = {
+        key: 'analysis',
+        status: analysed.ok ? 'done' : 'skipped',
+        summary: analysed.ok ? `AI explained ${analysed.analysed} opportunit${analysed.analysed === 1 ? 'y' : 'ies'}${analysed.notes ? ` and noted ${analysed.notes} more` : ''}.` : `AI explanation skipped (${analysed.reason === 'budget' ? 'budget reached' : analysed.reason}).`,
+        at: new Date().toISOString(),
+      };
+      if (run) await run.update({ steps: [...(run.steps || []), step], costMicros: (run.costMicros || 0) + (analysed.costMicros || 0) });
+    }
     return { status: run?.status || 'done' };
   } catch (err) {
     if (run) await run.update({ status: 'failed', error: String(err.message || err).slice(0, 1000), finishedAt: new Date() });

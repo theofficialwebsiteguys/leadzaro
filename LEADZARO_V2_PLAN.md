@@ -445,7 +445,7 @@ node server/scripts/researchBenchmark.js --sample tmp/research-benchmark/sample-
 - [x] Paste-anything parser
 - [x] Places: phone in the Text Search mask, pagination ("Show more results", up to 3 pages), `SavedSearches`/`DiscoveredPlaces` + "continue" (seen markers, hide seen, "Not a fit"). The Details calls stay only for the expanded row (opening hours); the phone no longer needs one.
 - [x] Existing screens show contact methods with confidence + research progress
-- [~] Gate: benchmark rerun shows improvement (website-only, no search key yet); costs logged
+- [x] Gate: benchmark rerun shows improvement (40% → 51% contactable, website-only; no search key yet); costs logged
 - [ ] **User:** create a Brave Search API key (optionally Serper) → run the bake-off
 
 **Phase 1 completion note (2026-12-11).** The engine is live behind the existing screens.
@@ -484,11 +484,76 @@ Not verified:
 Two failures, unrelated to V2: `leadsRegression` (dashboard 403) and `guidedWorkflow` (simulate-payment 403). Both are in code V2 doesn't touch, and they fit the known baseline of failing tests.
 
 ### Phase 2 — Opportunities, brands, AI drafts
-- [ ] `Brands` (TWG, CannaOS) + ServicePlan link + send-as senders
-- [ ] Deterministic site checks + PageSpeed Insights → `Findings`
-- [ ] Explainable priority (extend `scoring.js`)
-- [ ] Anthropic adapter; Haiku analysis; Sonnet multi-channel drafts; guardrails; template fallback
-- [ ] Gate: 20-business draft review (Sonnet vs Opus)
+- [x] `Brands` + send-as senders (default brand seeded per agency; CannaOS is added in Settings → Brands, not invented). *Deviation:* a brand's services and prices live on `Brand.services`, not a `ServicePlans.brandId` link. While a brand has none, the Sales kit services are used.
+- [x] Deterministic site checks + PageSpeed Insights (optional key) → `Findings`
+- [x] Explainable priority (`outreachPriority` in `scoring.js`)
+- [x] Anthropic adapter; Haiku analysis; Sonnet multi-channel drafts; guardrails; template fallback
+- [~] Gate: 20-business draft review (Sonnet vs Opus). The script is ready (`node server/scripts/draftReview.js --yes`); it needs `ANTHROPIC_API_KEY`.
+- [ ] **User:** add `ANTHROPIC_API_KEY` (and optionally `PAGESPEED_API_KEY`) → run the draft review → pick the draft model
+- [ ] **User:** add the CannaOS brand (services, prices, voice, signature with postal address) in Settings → Brands
+
+**Phase 2 completion note (2026-12-11).** Everything is built. The gate waits on an API key.
+
+What changed for the team:
+- The lead page has an **Opportunities** panel under "Ways to reach them". It shows:
+  - each finding's evidence and confidence
+  - Looks right / not right / restore
+  - "+ Add what you noticed"
+  - "Explain with AI"
+  - the outreach priority with plain-language reasons
+  - an "Outreach as" brand picker, shown when there is more than one brand
+- Research now records findings. The automatic checks are:
+  - no website
+  - social only
+  - didn't load
+  - not https
+  - no mobile viewport
+  - no contact form or email
+  - no online booking or ordering (by business type)
+  - © year 3 or more years old
+  - PageSpeed under 50
+
+  Wording follows "couldn't find" plus the pages checked. A blocked site produces no findings.
+- With AI on, research ends with one Haiku request per business. It suggests a service, a benefit and an angle for each finding, and adds up to 2 notes, each kept only if its quote is really on the homepage.
+- The intro composer drafts with Sonnet when AI is on and the user has `outreach.create`. One request writes:
+  - the email
+  - Facebook, Instagram and contact-form versions, only for channels on file, shown with Copy buttons
+  - the list of findings used
+
+  The composer also offers Shorter / Friendlier / More direct / New version / Standard template.
+- Drafts are stored in `Opportunity.drafts` with a hash of their inputs, and are reused until something changes.
+- Guardrails flag the following for the person sending:
+  - a price that isn't in the brand's list
+  - promises or percentages
+  - someone else's email address
+  - more than one link, or an outside link
+  - links in DMs
+  - bracket placeholders
+
+  The opt-out line is always present, and nothing is sent automatically.
+- Fallback: when AI is off, over budget, declined or failing, the standard template is used and the reason is shown.
+- Settings → Brands (admins only): name, website, description, voice, signature, senders, services and prices, and example messages.
+
+Verified:
+- migration up/down/up on the dev DB
+- one `ng build` (passes)
+- new tests: `server/tests/opportunitiesV2.test.js`, 12/12 (guardrails, checks, priority, finding access per lead and across agencies, template fallback, the stubbed AI path, brand permissions)
+- `researchV2` 13/13
+- `qualificationHandoff` + `crmScoring` 18/18
+- on the dev DB with a stubbed model:
+  - research recorded findings
+  - priority reasons appear
+  - the draft is stored and reused, then regenerated on adjust
+  - all guardrail warnings fire
+  - the budget fallback works
+  - users without `outreach.create` get the template
+
+Not verified:
+- real Claude calls (no key yet; the request shape was checked against SDK 1.20 types)
+- PageSpeed (no key)
+- the UI in a browser
+
+The `lead-search.component.scss` budget warning (39 bytes) comes from a file unchanged since before V2.
 
 ### Phase 3 — Simplified app
 - [ ] `outreachState` lifecycle, updated by events (legacy fields mapped)

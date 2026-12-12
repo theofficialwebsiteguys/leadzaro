@@ -97,6 +97,9 @@ module.exports = (sequelize) => {
     outreachReason: { type: DataTypes.TEXT, allowNull: true },
     outreachEvidence: { type: DataTypes.TEXT, allowNull: true },
     emailDraft: { type: DataTypes.JSONB, allowNull: true },
+    // V2 (ADR 0019): the brand the outreach is from, and per-channel drafts with the hash of what they were written from.
+    brandId: { type: DataTypes.UUID, allowNull: true },
+    drafts: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
     // Guided workflow (ADR 0016). Each concept is its own field: qualification
     // progress and who did it, interest, meeting, pricing, payment
     // confirmation and closing approval.
