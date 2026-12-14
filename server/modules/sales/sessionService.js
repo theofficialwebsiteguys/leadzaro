@@ -76,7 +76,8 @@ async function rankedCandidates(ctx) {
 
 async function status(ctx) {
   const list = await rankedCandidates(ctx);
-  return { ready: list.length, capped: list.length >= CANDIDATE_LIMIT };
+  const pace = await require('./outreachService').emailPace(ctx);
+  return { ready: list.length, capped: list.length >= CANDIDATE_LIMIT, emailsSent: pace.sent, emailLimit: pace.limit };
 }
 
 /** Releases every claim I hold except `keepId`. */

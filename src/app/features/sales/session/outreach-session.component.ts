@@ -1,9 +1,10 @@
 import { Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { SalesService, actionKey } from '../../../core/services/sales.service';
-import { ContactPoint, DraftAdjust, Finding, IntroDraft, Workspace } from '../../../core/models/sales.model';
+import { ContactPoint, DraftAdjust, Finding, FollowUpDraft, IntroDraft, QueueItem, Workspace } from '../../../core/models/sales.model';
+import { RelativeDayPipe } from '../shared/sales-format';
 import { ComposerComponent } from '../workspace/composer.component';
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { NavCountsService } from '../../../core/services/nav-counts.service';
@@ -47,20 +48,26 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
 @Component({
   selector: 'app-outreach-session',
   standalone: true,
-  imports: [FormsModule, RouterLink, ComposerComponent, IconComponent],
+  imports: [FormsModule, RouterLink, ComposerComponent, IconComponent, RelativeDayPipe],
   template: `
     <div class="page session">
       <header class="runbar">
-        <span class="run-title">Reach out</span>
+        <span class="run-title">{{ followUps ? 'Follow-ups' : 'Reach out' }}</span>
         <span class="run-progress" aria-hidden="true"><span [style.width.%]="progress()"></span></span>
-        <span class="run-count">{{ sentCount() }} sent@if (remaining() !== null) { · {{ remaining() }} more ready }</span>
+        <span class="run-count">{{ sentCount() }} {{ followUps ? 'done' : 'sent' }}@if (remaining() !== null) { · {{ remaining() }} {{ followUps ? 'left' : 'more ready' }} }@if (pace(); as p) { · <span [class.pace-high]="p.sent >= p.limit * 0.8" title="Cold emails in the last 24 hours. Staying under this keeps your mailbox out of spam folders. Replies don’t count.">{{ p.sent }} of {{ p.limit }} emails today</span> }</span>
         <a routerLink="/app/my-work" class="btn btn-ghost btn-sm">Done for now</a>
       </header>
 
       @if (error()) { <div class="alert alert-error">{{ error() }} <button class="btn btn-ghost btn-sm" (click)="next()">Try again</button></div> }
       @if (notice()) { <div class="alert alert-success" role="status">{{ notice() }}</div> }
 
-      @if (empty()) {
+      @if (empty() && followUps) {
+        <section class="card blank">
+          <h2>No follow-ups due</h2>
+          <p>Everyone you’ve contacted is waiting on their reply or scheduled for later. Leadzaro brings each one back when it’s time.</p>
+          <div class="row"><a routerLink="/app/session" class="btn btn-primary"><lz-icon name="send" [size]="16" /> Reach out to new businesses</a><a routerLink="/app/my-work" class="btn btn-ghost">Back to Today</a></div>
+        </section>
+      } @else if (empty()) {
         <section class="card blank">
           <h2>Nothing ready right now</h2>
           <p>Every business with a way to reach it has been contacted or is waiting on research.</p>
@@ -81,6 +88,15 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
                 @if (one.business.website) { <a [href]="one.business.website" target="_blank" rel="noopener">Website ↗</a> }
                 @if (one.business.googleMapsUrl) { <a [href]="one.business.googleMapsUrl" target="_blank" rel="noopener">Google Maps ↗</a> }
               </p>
+
+              @if (fu(); as f) {
+                <h3>Where it stands</h3>
+                <p class="stand">{{ f.stepLabel }}</p>
+                @if (f.lastTouch; as t) {
+                  <p class="muted">Last: {{ channelName(t.channel) }} · {{ t.at | relativeDay }} · no reply yet</p>
+                  @if (t.text) { <details class="last"><summary>What you sent</summary><p>{{ t.text }}</p></details> }
+                }
+              }
 
               <h3>Why reach out</h3>
               @if (reasons().length) {
@@ -130,7 +146,7 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
               @if (channel() === 'email') {
                 @if (draft(); as d) {
                   @for (v of [version()]; track v) {
-                    <app-composer [ws]="one" [intro]="true" [compact]="true" channel="email" [preset]="{ subject: d.subject, body: d.body }" (sent)="sentEmail()" />
+                    <app-composer [ws]="one" [intro]="!followUps" [compact]="true" channel="email" [preset]="{ subject: d.subject, body: d.body }" [replyTo]="threadWith()" (sent)="sentEmail()" />
                   }
                 }
               } @else {
@@ -152,8 +168,14 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
 
           <footer class="actions">
             <button type="button" class="btn btn-outline" (click)="skip()" [disabled]="busy()">Skip for now <kbd>S</kbd></button>
-            <button type="button" class="btn btn-outline" (click)="needsResearch()" [disabled]="busy()">Needs research <kbd>R</kbd></button>
-            <button type="button" class="btn btn-outline danger" (click)="notFit()" [disabled]="busy()">Not a fit <kbd>X</kbd></button>
+            @if (followUps) {
+              <button type="button" class="btn btn-outline" (click)="snooze()" [disabled]="busy()">Snooze a week <kbd>W</kbd></button>
+              <button type="button" class="btn btn-outline" (click)="theyReplied()" [disabled]="busy()">They replied</button>
+              <button type="button" class="btn btn-outline danger" (click)="notInterested()" [disabled]="busy()">Not interested <kbd>X</kbd></button>
+            } @else {
+              <button type="button" class="btn btn-outline" (click)="needsResearch()" [disabled]="busy()">Needs research <kbd>R</kbd></button>
+              <button type="button" class="btn btn-outline danger" (click)="notFit()" [disabled]="busy()">Not a fit <kbd>X</kbd></button>
+            }
           </footer>
         }
       }
@@ -162,6 +184,7 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
   styles: [`
     .session { max-width: 1180px; display: flex; flex-direction: column; gap: 16px; }
     .runbar { margin-bottom: 0; }
+    .pace-high { color: #B45309; font-weight: 600; }
     .layout { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 16px; align-items: start;
       @media (max-width: 960px) { grid-template-columns: 1fr; } }
     .biz { padding: 22px 24px; display: flex; flex-direction: column;
@@ -174,6 +197,8 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
     .reach { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: .9rem;
       li { display: flex; align-items: center; gap: 10px; } .k { width: 96px; flex: none; color: var(--text-muted); font-size: .8rem; } .v { overflow-wrap: anywhere; } }
     .more { margin-top: 20px; font-size: .82rem; }
+    .stand { margin: 0 0 4px; font-weight: 600; color: var(--text-primary); }
+    .last { margin-top: 6px; font-size: .84rem; summary { cursor: pointer; color: var(--primary); } p { margin: 6px 0 0; white-space: pre-wrap; color: var(--text-secondary); background: var(--bg); border-radius: 8px; padding: 8px 10px; } }
     .msg { padding: 8px 24px 22px; display: flex; flex-direction: column; gap: 14px; }
     .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border);
       button { border: none; background: none; padding: 12px 14px; cursor: pointer; font: inherit; font-size: .9rem; color: var(--text-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
@@ -196,6 +221,11 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
 export class OutreachSessionComponent implements OnInit, OnDestroy {
   private readonly sales = inject(SalesService);
   private readonly navCounts = inject(NavCountsService);
+  /** Follow-ups mode (V2 cadence): the businesses due a follow-up, one at a time, instead of new outreach. */
+  readonly followUps = inject(ActivatedRoute).snapshot.data['mode'] === 'follow-ups';
+  readonly fu = signal<FollowUpDraft | null>(null);
+  private dueItems: QueueItem[] | null = null;
+  private readonly done = new Set<string>();
 
   readonly adjustments: { key: DraftAdjust; label: string }[] = [
     { key: 'shorter', label: 'Shorter' }, { key: 'friendlier', label: 'Friendlier' }, { key: 'more_direct', label: 'More direct' },
@@ -209,6 +239,8 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
   readonly version = signal(0);
   readonly remaining = signal<number | null>(null);
   readonly sentCount = signal(0);
+  /** Cold emails in the last 24 h against the per-mailbox limit (server enforces it). */
+  readonly pace = signal<{ sent: number; limit: number } | null>(null);
   readonly busy = signal(false);
   readonly empty = signal(false);
   readonly error = signal('');
@@ -241,11 +273,21 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
   /** Only the ways they can actually be reached, email first. */
   readonly channels = computed<Channel[]>(() => [...(this.emailAddress() ? ['email' as Channel] : []), ...this.manual().map((m) => m.kind)]);
 
-  ngOnInit(): void { this.next(); }
+  ngOnInit(): void {
+    this.next();
+    this.loadPace();
+  }
+
+  loadPace(): void {
+    this.sales.sessionStatus().subscribe({
+      next: (s) => { if (typeof s.emailLimit === 'number') this.pace.set({ sent: s.emailsSent ?? 0, limit: s.emailLimit }); },
+      error: () => undefined,
+    });
+  }
 
   ngOnDestroy(): void {
     const id = this.ws()?.opportunity.id;
-    if (id) this.sales.sessionRelease(id).subscribe({ error: () => undefined });
+    if (id && !this.followUps) this.sales.sessionRelease(id).subscribe({ error: () => undefined });
   }
 
   @HostListener('document:keydown', ['$event'])
@@ -255,28 +297,48 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
     if (target && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable)) return;
     const key = event.key.toLowerCase();
     if (key === 's') { event.preventDefault(); this.skip(); }
-    else if (key === 'x') { event.preventDefault(); this.notFit(); }
-    else if (key === 'r') { event.preventDefault(); this.needsResearch(); }
+    else if (key === 'x') { event.preventDefault(); if (this.followUps) this.notInterested(); else this.notFit(); }
+    else if (key === 'r' && !this.followUps) { event.preventDefault(); this.needsResearch(); }
+    else if (key === 'w' && this.followUps) { event.preventDefault(); this.snooze(); }
   }
 
   next(): void {
     this.error.set('');
+    if (this.followUps) { this.nextDue(); return; }
     this.sales.sessionNext(this.skipped).subscribe({
       next: (res) => {
         this.remaining.set(res.remaining);
         if (!res.opportunityId) { this.reset(null); this.empty.set(true); this.busy.set(false); return; }
-        const id = res.opportunityId;
-        forkJoin({ w: this.sales.workspace(id), p: this.sales.contactPoints(id), f: this.sales.findings(id) }).subscribe({
-          next: ({ w, p, f }) => {
-            this.reset(w);
-            this.points.set(p.contactPoints);
-            this.findings.set(f.findings);
-            this.channel.set(this.channels()[0] ?? 'email');
-            this.busy.set(false);
-            this.loadDraft({});
-          },
-          error: (e) => this.fail(e),
-        });
+        this.open(res.opportunityId);
+      },
+      error: (e) => this.fail(e),
+    });
+  }
+
+  /** Follow-ups: overdue first, then today's — the order the queue gives. */
+  private nextDue(): void {
+    if (!this.dueItems) {
+      this.sales.queue({ reasons: ['overdue', 'due_today'] }).subscribe({
+        next: (r) => { this.dueItems = r.items.filter((i) => ['overdue', 'due_today'].includes(i.reason)); this.nextDue(); },
+        error: (e) => this.fail(e),
+      });
+      return;
+    }
+    const left = this.dueItems.filter((i) => !this.skipped.includes(i.opportunityId) && !this.done.has(i.opportunityId));
+    this.remaining.set(Math.max(0, left.length - 1));
+    if (!left.length) { this.remaining.set(0); this.reset(null); this.empty.set(true); this.busy.set(false); return; }
+    this.open(left[0].opportunityId);
+  }
+
+  private open(id: string): void {
+    forkJoin({ w: this.sales.workspace(id), p: this.sales.contactPoints(id), f: this.sales.findings(id) }).subscribe({
+      next: ({ w, p, f }) => {
+        this.reset(w);
+        this.points.set(p.contactPoints);
+        this.findings.set(f.findings);
+        this.channel.set(this.channels()[0] ?? 'email');
+        this.busy.set(false);
+        this.loadDraft({});
       },
       error: (e) => this.fail(e),
     });
@@ -287,18 +349,71 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
     const w = this.ws();
     if (!w) return;
     this.drafting.set(true);
+    if (this.followUps) {
+      this.sales.draftFollowUp(w.opportunity.id, opts).subscribe({
+        next: (f) => {
+          if (this.ws()?.opportunity.id !== w.opportunity.id) return;
+          const first = !this.fu();
+          this.fu.set(f);
+          this.useDraft({ subject: f.subject, body: f.body, evidence: [], warnings: f.warnings, contactId: null, origin: f.origin, channels: f.channels }, opts);
+          // Start on the channel the sequence suggests (another one on the "try another way" step).
+          if (first && (this.channels() as string[]).includes(f.suggestedChannel)) this.channel.set(f.suggestedChannel as Channel);
+        },
+        error: (e) => { this.drafting.set(false); this.error.set(e?.error?.message || 'The follow-up couldn’t be written — try again or write it yourself.'); },
+      });
+      return;
+    }
     this.sales.draftIntro(w.opportunity.id, null, opts).subscribe({
       next: (d) => {
         if (this.ws()?.opportunity.id !== w.opportunity.id) return;
-        this.drafting.set(false);
-        this.draft.set(d);
-        this.version.update((v) => v + 1);
-        for (const kind of ['facebook', 'instagram', 'contact_form'] as ManualKind[]) {
-          if (opts.regenerate || !this.manualText[kind]?.trim()) this.manualText[kind] = d.channels?.[kind] ?? '';
-        }
+        this.useDraft(d, opts);
       },
       error: (e) => { this.drafting.set(false); this.error.set(e?.error?.message || 'The message couldn’t be written — try again or write it yourself.'); },
     });
+  }
+
+  private useDraft(d: IntroDraft, opts: { regenerate?: boolean }): void {
+        this.drafting.set(false);
+        this.draft.set(d);
+    this.version.update((v) => v + 1);
+    for (const kind of ['facebook', 'instagram', 'contact_form'] as ManualKind[]) {
+      if (opts.regenerate || !this.manualText[kind]?.trim()) this.manualText[kind] = d.channels?.[kind] ?? '';
+    }
+  }
+
+  /** A follow-up email continues the thread of the first email, when it was sent from Leadzaro. */
+  threadWith(): { activityId: string; to: string | null } | null {
+    const f = this.fu();
+    return this.followUps && f?.replyToActivityId ? { activityId: f.replyToActivityId, to: f.to } : null;
+  }
+
+  channelName(c: string): string {
+    return ({ email: 'Email', facebook: 'Facebook message', instagram: 'Instagram message', contact_form: 'Contact form', call: 'Call', sms: 'Text' } as Record<string, string>)[c] ?? c;
+  }
+
+  snooze(): void {
+    const id = this.ws()?.opportunity.id;
+    if (!id) return;
+    this.busy.set(true);
+    const at = new Date(Date.now() + 7 * 86400000).toISOString();
+    this.sales.setNextAction(id, { at, type: 'follow_up', note: this.fu()?.stepLabel ?? 'Follow up' })
+      .subscribe({ next: () => this.advance('Snoozed for a week.'), error: (e) => this.fail(e) });
+  }
+
+  theyReplied(): void {
+    const id = this.ws()?.opportunity.id;
+    if (!id) return;
+    this.busy.set(true);
+    this.sales.logOutcome(id, { channel: this.fu()?.lastTouch?.channel ?? 'other', outcome: 'replied', idempotencyKey: actionKey() })
+      .subscribe({ next: () => this.advance('Logged — it’s waiting in Replies.'), error: (e) => this.fail(e) });
+  }
+
+  notInterested(): void {
+    const id = this.ws()?.opportunity.id;
+    if (!id) return;
+    this.busy.set(true);
+    this.sales.logOutcome(id, { channel: this.fu()?.lastTouch?.channel ?? 'other', outcome: 'not_interested', idempotencyKey: actionKey() })
+      .subscribe({ next: () => this.advance('Marked not interested — no more follow-ups.'), error: (e) => this.fail(e) });
   }
 
   redraft(adjust: DraftAdjust | null): void { this.loadDraft({ regenerate: true, adjust }); }
@@ -334,7 +449,8 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
 
   sentEmail(): void {
     this.sentCount.update((n) => n + 1);
-    this.advance('Email sent.');
+    this.loadPace();
+    this.advance(this.followUps ? 'Follow-up sent. The next step is scheduled.' : 'Email sent. The first follow-up is scheduled.');
   }
 
   copyOpen(m: ManualChannel): void {
@@ -359,6 +475,8 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
   }
 
   private advance(notice: string | null): void {
+    const current = this.ws()?.opportunity.id;
+    if (current && !this.skipped.includes(current)) this.done.add(current);
     this.navCounts.refresh(true);
     this.notice.set(notice ?? '');
     if (notice) setTimeout(() => { if (this.notice() === notice) this.notice.set(''); }, 3000);
@@ -372,6 +490,7 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
     this.points.set([]);
     this.findings.set([]);
     this.draft.set(null);
+    this.fu.set(null);
     this.manualText = {};
     this.opened.set(null);
   }

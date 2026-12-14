@@ -14,6 +14,8 @@ const paymentRequestService = require('./paymentRequestService');
 const { unresolvedIn } = require('./templateService');
 const introEmail = require('./introEmailService');
 const suppression = require('../inbox/suppressionService');
+const cadence = require('./cadenceService');
+const { env } = require('../../core/config/env');
 const {
   invalid, isUniqueViolation, isEmail, toE164, phoneKey, assertNoSecrets,
 } = require('./salesCommon');
@@ -70,6 +72,39 @@ async function afterSend(ctx, opportunity, activity, {
  * An address marked do-not-contact anywhere in the agency (on any
  * business or contact) can't be emailed from any lead (ADR 0014).
  */
+/**
+ * Cold-email pacing: first-contact and follow-up emails one person sent in
+ * the last 24 hours. Emails to a business that has written back are
+ * conversations, not cold email, and don't count.
+ */
+async function coldEmailsSent(ctx) {
+  return OutreachActivity.count({
+    where: {
+      organizationId: ctx.agencyId,
+      userId: ctx.userId,
+      channel: 'email',
+      direction: 'outbound',
+      origin: 'platform',
+      createdAt: { [Op.gte]: new Date(Date.now() - 86400000) },
+      [Op.or]: [{ status: null }, { status: { [Op.notIn]: ['failed', 'undelivered'] } }],
+      [Op.and]: [sequelize.literal(`NOT EXISTS (SELECT 1 FROM "OutreachActivities" r WHERE r."opportunityId" = "OutreachActivity"."opportunityId" AND r.direction = 'inbound')`)],
+    },
+  });
+}
+
+async function emailPace(ctx) {
+  return { sent: await coldEmailsSent(ctx), limit: env.COLD_EMAIL_DAILY_LIMIT };
+}
+
+async function assertUnderDailyLimit(ctx, opportunity) {
+  const replied = await OutreachActivity.count({ where: { opportunityId: opportunity.id, direction: 'inbound' } });
+  if (replied) return;
+  const { sent, limit } = await emailPace(ctx);
+  if (sent >= limit) {
+    throw invalid(`You’ve sent ${sent} first-contact and follow-up emails in the last 24 hours — the limit that keeps your mailbox out of spam folders. Reach the rest on Facebook or Instagram, or send more tomorrow. Replies to people who wrote back still go out.`, 429, { code: 'daily_limit', sent, limit });
+  }
+}
+
 async function assertNotSuppressed(ctx, to) {
   const lower = String(to).toLowerCase();
   const byEmail = (column) => sequelize.where(sequelize.fn('lower', sequelize.col(column)), lower);
@@ -141,6 +176,7 @@ async function send(ctx, opportunityId, input) {
     to = String(input.to || contact?.email || organization.email || '').trim();
     if (!isEmail(to)) throw invalid('Add a valid email address for this lead first.');
     await assertNotSuppressed(ctx, to);
+    await assertUnderDailyLimit(ctx, opportunity);
     if (!input.confirmRecent) await assertNotRepeat(ctx, organization, to, { subject, body, intro: input.intent === 'intro' });
   } else {
     to = toE164(input.to || contact?.phone || organization.phone);
@@ -152,15 +188,16 @@ async function send(ctx, opportunityId, input) {
     const ready = await channels.emailReady(ctx);
     if (!ready.ok) throw invalid(ready.message, 503, { code: 'email_not_connected' });
   }
-  // V2 Phase 4: answering a reply keeps the email in the same thread.
+  // V2: answering a reply, or following up our own email, keeps the same thread.
   let thread = null;
   if (channel === 'email' && /^[0-9a-f-]{36}$/i.test(String(input.replyToActivityId || ''))) {
     const answered = await OutreachActivity.findOne({
       where: {
-        id: input.replyToActivityId, opportunityId: opportunity.id, organizationId: ctx.agencyId, direction: 'inbound',
+        id: input.replyToActivityId, opportunityId: opportunity.id, organizationId: ctx.agencyId, direction: ['inbound', 'outbound'],
       },
     });
-    if (answered?.providerThreadId) thread = { threadId: answered.providerThreadId, messageId: answered.intentDetail?.rfcMessageId || null };
+    // A reply answers their message; a follow-up continues our own earlier email's thread.
+    if (answered?.providerThreadId) thread = { threadId: answered.providerThreadId, messageId: answered.direction === 'inbound' ? answered.intentDetail?.rfcMessageId || null : null };
   }
   const user = await User.findByPk(ctx.userId, { attributes: ['id', 'name', 'email'] });
   let activity;
@@ -214,6 +251,11 @@ async function send(ctx, opportunityId, input) {
     channel, paymentRequestId: input.paymentRequestId, body, courtesy: input.intent === 'courtesy',
   });
   if (input.nextAction?.at) await workspaceService.setNextAction(ctx, opportunity.id, input.nextAction);
+  else if (!input.paymentRequestId && input.intent !== 'courtesy') {
+    // No date chosen: the follow-up sequence schedules the next step (V2 cadence).
+    await opportunity.reload();
+    await cadence.afterTouch(ctx, opportunity);
+  }
   await recordAudit({
     organizationId: ctx.agencyId, actorUserId: ctx.userId, action: 'outreach.sent', targetType: 'Opportunity', targetId: opportunity.id, metadata: { channel, activityId: activity.id }, req: ctx.req,
   });
@@ -481,5 +523,6 @@ async function setMyPhone(ctx, phone) {
 }
 
 module.exports = {
+  emailPace,
   send, startCall, completeCall, listConversations, handleTwilioStatus, handleTwilioInbound, setMyPhone,
 };

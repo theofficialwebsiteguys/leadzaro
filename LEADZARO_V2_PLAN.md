@@ -603,7 +603,7 @@ Added channels: `facebook`, `instagram`, `contact_form` (pipeline `CHANNELS`, ou
   - "later" with a date moves the follow-up to that date
   - out-of-office replies don't count as a reply
 - [x] Suggested reply (Sonnet, on demand, checked for prices, promises and links), shown in the Inbox thread panel with the composer. "Conversations" is renamed Inbox.
-- [ ] *Deferred:* per-brand cadence engine with AI-drafted follow-ups. Follow-ups still use the existing next-step scheduling (the composer sets a follow-up date; "Follow-up due" queues in Today and the Inbox), and the stop rules above apply. Manual-channel replies are logged with the existing outcome flow; it now accepts facebook, instagram and contact_form.
+- [x] *Done 2026-12-14 (one default cadence, not per brand yet; see "Follow-up cadence and sending pace" below):* cadence engine with AI-drafted follow-ups. Originally deferred: Follow-ups still use the existing next-step scheduling (the composer sets a follow-up date; "Follow-up due" queues in Today and the Inbox), and the stop rules above apply. Manual-channel replies are logged with the existing outcome flow; it now accepts facebook, instagram and contact_form.
 
 **Phase 4 completion note (2026-12-14, lean).**
 
@@ -674,6 +674,16 @@ User feedback: unclear where to go, too many decisions, and a heavy feel. The ch
 - [x] **Reach out** has a progress bar. Find points on to Reach out after saving.
 - [x] **New visual system:** light, neutral, one accent; quiet secondary buttons; shared `.lane` and `.runbar` patterns.
 - [x] "Leads" renamed to **Businesses**, and page titles match the steps.
+
+### Follow-up cadence and sending pace (2026-12-14)
+
+Goal: follow-ups no longer depend on someone remembering to pick a date, and sending volume stays safe for a mailbox.
+
+- [x] **Cadence** (`server/modules/sales/cadenceService.js`): intro → nudge after 4 days → try another channel after 4 more → last follow-up after 7 more → parked in nurture for 90 days ("No reply after N messages — try again"). It counts outbound touches (email, Facebook, Instagram, contact form, calls with no answer or voicemail) since their last real reply; an out-of-office doesn't count as a reply. A date the person picks wins. It stops on a reply, DNC, won or lost.
+- [x] **AI follow-ups:** `POST /leads/:id/draft-follow-up` (`outreach.create`). Sonnet writes the step's message, using what was already sent; the "try another way" step suggests a channel not used yet. Email follow-ups continue the first email's Gmail thread. Same guardrails and cache as intros; template fallback when AI is off.
+- [x] **Follow-ups run one at a time** (`/app/follow-ups/run`): overdue first, then today's. Each card shows the step, the last message and when it went out; actions are Send / Skip / Snooze a week (W) / They replied / Not interested (X).
+- [x] **Sending pace:** at most `COLD_EMAIL_DAILY_LIMIT` (default 40) first-contact and follow-up emails per person in any 24 hours. The server enforces it (429 `daily_limit`); replies to people who wrote back are exempt. Reach out shows "N of 40 emails today".
+- [x] **Tests can't send email:** the jest setup forces the console email provider and blanks SMTP, Gmail OAuth and Twilio settings. `cadenceV2.test.js`: 7 tests. Full suite: 619 pass, 29 fail (the same 29 known failures).
 
 ### Phase 6 — Optional (only if the data justifies it)
 - [ ] Playwright rendering · paid verification at discovery · Meta inbound sync · Gmail Pub/Sub · website previews · separate sending domain

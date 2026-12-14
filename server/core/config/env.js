@@ -215,6 +215,8 @@ const env = {
   // delivered to this address instead of the lead, with the intended
   // recipient shown in the subject.
   SALES_EMAIL_TEST_REDIRECT: process.env.SALES_EMAIL_TEST_REDIRECT || '',
+  // First-contact and follow-up emails one person may send in 24 hours (replies to people who wrote back don't count).
+  COLD_EMAIL_DAILY_LIMIT: Math.max(1, parseInt(process.env.COLD_EMAIL_DAILY_LIMIT || '40', 10) || 40),
   // Per-user Gmail sending (ADR 0015). When the OAuth client is set, sales
   // email goes out from each person's own connected Google Workspace mailbox.
   GOOGLE_OAUTH_CLIENT_ID: process.env.GOOGLE_OAUTH_CLIENT_ID || '',

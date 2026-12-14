@@ -330,10 +330,12 @@ export class ComposerComponent implements OnInit {
     const replyAddress = this.replyTo()?.to;
     if (replyAddress) this.recipient = this.recipients().find((r) => r.value.toLowerCase() === replyAddress.toLowerCase())?.value ?? this.recipient;
     if (!this.followUp()) this.nextAt = '';
-    if (this.intro() && this.compact() && this.preset()) {
-      // The outreach session already fetched the AI draft; use it as given.
+    if (this.compact() && this.preset()) {
+      // The outreach and follow-up screens already fetched the AI draft; use it as given.
+      // No follow-up date is sent, so the server's follow-up sequence schedules the next step.
       this.subject = this.preset()!.subject;
       this.body = this.preset()!.body;
+      this.nextAt = '';
       return;
     }
     if (this.intro()) {

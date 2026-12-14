@@ -771,6 +771,26 @@ export interface IntroDraft {
 }
 export type DraftAdjust = 'shorter' | 'friendlier' | 'more_direct';
 
+/** The next follow-up in the sequence (V2 cadence), drafted for every channel. */
+export interface FollowUpDraft {
+  step: 'nudge' | 'switch' | 'final' | 'revisit';
+  stepLabel: string;
+  touches: number;
+  suggestedChannel: string;
+  available: string[];
+  to: string | null;
+  replyToActivityId: string | null;
+  lastTouch: { channel: string; at: string; text: string } | null;
+  origin: 'ai' | 'template';
+  model: string | null;
+  cached: boolean;
+  subject: string;
+  body: string;
+  channels: { email: { subject: string; body: string }; facebook: string; instagram: string; contact_form: string };
+  warnings: string[];
+  usedFindingIds: string[];
+}
+
 /** An opportunity seen at a business (V2 Finding): from a check, the AI or a teammate. */
 export interface Finding {
   id: string; category: string; label: string; observation: string; evidence: Record<string, unknown> & { pages?: string[]; url?: string; quote?: string; checkedOn?: string };

@@ -10,11 +10,11 @@ export interface WorkCounts {
   readyCapped: boolean;
   /** Conversations where they replied and we haven't. */
   replies: number | null;
-  /** Follow-ups overdue or due today, plus payment links to chase. */
+  /** Follow-ups overdue or due today. */
   followUps: number | null;
 }
 
-const FOLLOW_UP_REASONS = ['overdue', 'due_today', 'payment'];
+const FOLLOW_UP_REASONS = ['overdue', 'due_today'];
 const MIN_GAP_MS = 20_000;
 
 /**

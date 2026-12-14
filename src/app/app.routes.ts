@@ -64,6 +64,13 @@ export const routes: Routes = [
         title: 'Lead · Leadzaro',
         loadComponent: () => import('./features/work/work.component').then((m) => m.WorkComponent),
       },
+      // Follow-ups one at a time (V2 cadence): the next step drafted for each business that's due.
+      {
+        path: 'follow-ups/run',
+        title: 'Follow-ups · Leadzaro',
+        data: { mode: 'follow-ups' },
+        loadComponent: () => import('./features/sales/session/outreach-session.component').then((m) => m.OutreachSessionComponent),
+      },
       // Follow-ups (ADR 0020): the lists of work already started, with one Start button.
       {
         path: 'follow-ups',

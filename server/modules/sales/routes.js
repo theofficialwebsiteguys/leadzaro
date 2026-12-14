@@ -138,6 +138,8 @@ router.post('/session/:id/needs-research', sessionAccess, handle((ctx, req) => s
 
 // Inbox (V2 Phase 4): check my own mailbox for replies now; a suggested answer to the latest reply.
 router.post('/inbox/sync', requirePermission('outreach.read'), discoveryLimiter, handle((ctx) => gmailSync.syncMine(ctx)));
+// The next follow-up in the sequence, drafted for each channel (V2 cadence). Never sends.
+router.post('/leads/:id/draft-follow-up', requirePermission('outreach.create'), discoveryLimiter, handle((ctx, req) => aiDraft.draftFollowUp(ctx, req.params.id, req.body || {})));
 router.post('/leads/:id/suggest-reply', requirePermission('outreach.create'), discoveryLimiter, handle((ctx, req) => aiDraft.suggestReply(ctx, req.params.id)));
 router.post('/leads/:id/assign', requirePermission('leads.save'), read, handle((ctx, req) => workspace.assign(ctx, req.params.id, req.body?.userId)));
 router.post('/leads/:id/archive', requireAnyPermission(['leads.archive', 'crm.manage_pipeline']), handle(async (ctx, req) => {

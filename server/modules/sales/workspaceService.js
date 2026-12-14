@@ -1,4 +1,5 @@
 'use strict';
+const cadence = require('./cadenceService');
 
 const crypto = require('node:crypto');
 const { Op } = require('sequelize');
@@ -1042,6 +1043,8 @@ async function logOutcome(ctx, opportunityId, input) {
       if (outcome === 'info_requested' && !next) revisit = { nextActionAt: new Date(Date.now() + 2 * 86400000), nextActionType: 'follow_up', nextActionNote: 'Follow up on the information they asked for' };
       if (revisit) await opportunity.update(revisit, { transaction });
       else if (next && opportunity.stage !== 'lost') await opportunity.update(next, { transaction });
+      // A message or call with no answer: the follow-up sequence sets the next step (V2 cadence).
+      else if (direction === 'outbound' && cadence.TOUCH_OUTCOMES.includes(outcome)) await cadence.afterTouch(ctx, opportunity, { transaction });
       else if (dueFollowUp || ['lost'].includes(opportunity.stage)) await opportunity.update({ nextActionAt: null, nextActionType: null, nextActionNote: null }, { transaction });
     });
   } catch (err) {
@@ -1331,6 +1334,7 @@ module.exports = {
   updateContact,
   addNote,
   setNextAction,
+  applyStage,
   changeStage,
   updateQualification,
   claimForOutreach,

@@ -321,7 +321,7 @@ export class MyWorkComponent implements OnInit {
   });
 
   readonly replyCount = computed(() => this.navCounts.counts().replies ?? this.queue().filter((q) => q.reason === 'reply').length);
-  readonly followUps = computed(() => this.queue().filter((q) => ['overdue', 'due_today', 'payment'].includes(q.reason)));
+  readonly followUps = computed(() => this.queue().filter((q) => ['overdue', 'due_today'].includes(q.reason)));
 
   /** The day's outreach work in the order it should be done: answer, follow up, start new, approve, refill. */
   readonly lanes = computed<Lane[]>(() => {
@@ -581,9 +581,9 @@ export class MyWorkComponent implements OnInit {
     }));
   }
 
+  /** Follow-ups run one at a time with the next step drafted (V2 cadence). */
   startFollowUps(): void {
-    const first = this.workQueueService.start(this.followUps(), { reasons: ['overdue', 'due_today', 'payment'], stage: '' });
-    if (first) this.router.navigate(['/app/work', first.opportunityId], { queryParams: { queue: 1 } });
+    this.router.navigate(['/app/follow-ups/run']);
   }
 
   canPark(r: Row): boolean {

@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import {
-  BillingSummary, Brand, CatalogProduct, Channels, ContactPoint, ContactResearch, Conversation, ConversationCounts, DraftAdjust, EmailDraft,
+  BillingSummary, Brand, CatalogProduct, Channels, ContactPoint, ContactResearch, Conversation, ConversationCounts, DraftAdjust, FollowUpDraft, EmailDraft,
   FindingsResponse, FunnelReport, Handoff, HandoffData, IntroDraft, KickoffAdmin, KickoffWorkStatus, LeadList, LeadNote, MessageTemplate, PastedItem,
   PaymentRequest, Qualification, QueueItem, RenderedMessage, ResearchRunSummary, SalesPayment, SalesReport, SavedSearch, SessionNext,
   StripeClientMatches, StripeCustomer, StripeCustomerLink, StripeStatus, TodayData, UserRef, Workspace,
@@ -71,7 +71,7 @@ export class SalesService {
   setDoNotContact(id: string, doNotContact: boolean, reason?: string) { return this.send<Workspace>('put', `/leads/${id}/do-not-contact`, { doNotContact, reason }); }
   logOutcome(id: string, body: unknown) { return this.send<Workspace>('post', `/leads/${id}/outcomes`, body); }
   // Outreach session (V2 Phase 3)
-  sessionStatus() { return this.get<{ ready: number; capped: boolean }>('/session'); }
+  sessionStatus() { return this.get<{ ready: number; capped: boolean; emailsSent?: number; emailLimit?: number }>('/session'); }
   sessionNext(skip: string[] = []) { return this.send<SessionNext>('post', '/session/next', { skip }); }
   sessionRelease(id: string) { return this.send<{ released: boolean }>('post', `/session/${id}/release`); }
   // Inbox (V2 Phase 4)
@@ -110,6 +110,9 @@ export class SalesService {
   updateOutreachReason(id: string, body: { reason: string; evidence?: string }) { return this.send<{ outreachReason: string | null; outreachEvidence: string | null }>('put', `/leads/${id}/outreach-reason`, body); }
   draftIntro(id: string, contactId: string | null = null, opts: { regenerate?: boolean; adjust?: DraftAdjust | null; template?: boolean } = {}) {
     return this.send<IntroDraft>('post', `/leads/${id}/draft-intro`, { contactId, ...opts });
+  }
+  draftFollowUp(id: string, opts: { regenerate?: boolean; adjust?: DraftAdjust | null } = {}) {
+    return this.send<FollowUpDraft>('post', `/leads/${id}/draft-follow-up`, opts);
   }
   // Opportunities (V2 Findings) and brands
   findings(id: string) { return this.get<FindingsResponse>(`/leads/${id}/findings`); }
