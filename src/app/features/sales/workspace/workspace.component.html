@@ -310,13 +310,22 @@
                 <header class="panel-head"><h3>Research</h3></header>
                 <p class="text-sm text-muted">Only runs when you ask. Results are clearly labeled and never change the lead’s details automatically.</p>
                 <div class="flex gap-2 mt-2">
-                  <button class="btn btn-outline btn-sm" (click)="runAudit()" [disabled]="!w.business.website || researchBusy() === 'audit' || !w.permissions.managePipeline">{{ researchBusy() === 'audit' ? 'Checking…' : 'Check their website' }}</button>
+                  <button class="btn btn-outline btn-sm" (click)="runAudit()" [disabled]="researchBusy() === 'audit' || !w.permissions.managePipeline" title="A one-page review of their online presence, in plain language, to share with them">{{ researchBusy() === 'audit' ? 'Making it…' : (audit() ? 'Refresh the free review' : 'Make a free review to share') }}</button>
                   <button class="btn btn-ghost btn-sm" (click)="runEnrichment()" [disabled]="researchBusy() === 'enrich' || !w.permissions.managePipeline">{{ researchBusy() === 'enrich' ? 'Looking up…' : 'Look up business info' }}</button>
                 </div>
                 @if (audit(); as au) {
                   <div class="research">
-                    <strong>Website score {{ au.score }}/100</strong><p class="text-sm">{{ au.summary }}</p>
+                    <strong>Free review: {{ au.score }}/100</strong><p class="text-sm">{{ au.summary }}</p>
                     <ul>@for (c of au.checks; track c.key) { <li [class.fail]="!c.passed">{{ c.passed ? '✓' : '✕' }} {{ c.label }}</li> }</ul>
+                    @if (auditUrl(); as u) {
+                      <div class="flex gap-2 mt-2">
+                        <input class="form-control" readonly [value]="u" aria-label="Free review link" (focus)="$any($event.target).select()" />
+                        <button class="btn btn-outline btn-sm" (click)="copyText(u)">Copy</button>
+                        <a class="btn btn-ghost btn-sm" [href]="u" target="_blank" rel="noopener">Preview</a>
+                      </div>
+                    } @else {
+                      <p class="text-sm text-muted mt-2">The link made earlier now shows this review. Lost it? <button class="btn btn-ghost btn-sm" (click)="newAuditLink()" [disabled]="!w.permissions.managePipeline">Make a new link</button> (the old one stops working).</p>
+                    }
                   </div>
                 }
                 @if (enrichment(); as en) {

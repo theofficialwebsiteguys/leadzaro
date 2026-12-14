@@ -1,43 +1,46 @@
 <div class="audit-page">
-  <div class="audit-card">
-
-    <div class="audit-logo">⚡ Leadzaro</div>
-
+  <main class="audit-card">
     @if (loading()) {
-      <div class="loading-state"><div class="spinner"></div><span>Loading report…</span></div>
+      <div class="loading-state"><div class="spinner"></div><span>Loading your review…</span></div>
     } @else if (loadError()) {
-      <h2>Report unavailable</h2>
-      <div class="alert alert-error">{{ loadError() }}</div>
+      <h1>Review unavailable</h1>
+      <p class="muted">{{ loadError() }} If someone sent you this link, ask them for a new one.</p>
     } @else {
       @if (report(); as r) {
-        <h2>Website Audit Report</h2>
-        <p class="audit-sub">{{ r.businessName }}</p>
-        @if (r.website) {
-          <a [href]="r.website" target="_blank" rel="noopener noreferrer" class="audit-website-link">{{ r.website }}</a>
-        }
+        @if (r.brandName) { <p class="brand">{{ r.brandName }}</p> }
+        <h1>Online review for {{ r.businessName }}</h1>
+        <p class="meta">
+          @if (r.website) { <a [href]="r.website" target="_blank" rel="noopener noreferrer">{{ host(r.website) }}</a> · }
+          Checked {{ r.generatedAt | date: 'MMMM d, y' }}
+        </p>
 
-        <div class="audit-score-row">
-          <span class="score-badge" [class]="scoreClass(r.score)">{{ r.score }}/100</span>
-          <span class="text-sm text-muted">Generated {{ r.generatedAt | date:'MMM d, y' }}</span>
+        <div class="score-row">
+          <span class="score" [class]="scoreClass(r.score)">{{ r.score }}<small>/100</small></span>
+          <p class="summary">{{ r.summary }}</p>
         </div>
 
-        <p class="audit-summary">{{ r.summary }}</p>
+        @if (toImprove().length) {
+          <h2>What could bring you more customers</h2>
+          <ul class="checks">
+            @for (c of toImprove(); track c.key) {
+              <li class="improve"><span class="dot" aria-hidden="true">!</span><div><strong>{{ c.label }}</strong><p>{{ c.detail }}</p></div></li>
+            }
+          </ul>
+        }
+        @if (working().length) {
+          <h2>What’s working</h2>
+          <ul class="checks">
+            @for (c of working(); track c.key) {
+              <li class="ok"><span class="dot" aria-hidden="true">✓</span><div><strong>{{ c.label }}</strong><p>{{ c.detail }}</p></div></li>
+            }
+          </ul>
+        }
 
-        <ul class="audit-checks">
-          @for (check of r.checks; track check.key) {
-            <li [class.check-passed]="check.passed" [class.check-failed]="!check.passed">
-              <span class="check-icon">{{ check.passed ? '✓' : '✗' }}</span>
-              <span>
-                <span class="font-medium">{{ check.label }}</span>
-                <span class="text-sm text-muted"> — {{ check.detail }}</span>
-              </span>
-            </li>
-          }
-        </ul>
-
-        <p class="audit-footer-note">This report was prepared by The Website Guys. Have questions? Reach out to whoever shared this link with you.</p>
+        <footer>
+          Prepared{{ r.preparedBy ? ' by ' + r.preparedBy : '' }}{{ r.brandName ? ' at ' + r.brandName : '' }}, from what anyone can see online: your Google listing and the public pages of your site.
+          Questions? Just reply to the message this link came in — there’s no obligation.
+        </footer>
       }
     }
-
-  </div>
+  </main>
 </div>

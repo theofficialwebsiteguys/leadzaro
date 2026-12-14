@@ -8,6 +8,7 @@ import { RelativeDayPipe } from '../shared/sales-format';
 import { ComposerComponent } from '../workspace/composer.component';
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { NavCountsService } from '../../../core/services/nav-counts.service';
+import { CrmService } from '../../../core/services/crm.service';
 
 type ManualKind = 'facebook' | 'instagram' | 'contact_form';
 type Channel = 'email' | ManualKind;
@@ -106,6 +107,18 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
                   }
                 </ul>
               } @else { <p class="muted">Nothing specific found yet — the message will be general.</p> }
+              @if (reasons().length) {
+                <div class="review">
+                  @if (reviewUrl(); as u) {
+                    <input class="form-control" readonly [value]="u" aria-label="Free review link" (focus)="$any($event.target).select()" />
+                    <button type="button" class="btn btn-outline btn-sm" (click)="copyText(u)">{{ reviewCopied() ? 'Copied' : 'Copy' }}</button>
+                    <a class="btn btn-ghost btn-sm" [href]="u" target="_blank" rel="noopener">Preview</a>
+                  } @else {
+                    <button type="button" class="btn btn-ghost btn-sm" (click)="makeReview()" [disabled]="reviewBusy()" title="A one-page review of their online presence, in plain language, to paste into your message">{{ reviewBusy() ? 'Making it…' : '+ Free review link to share' }}</button>
+                  }
+                </div>
+                @if (reviewNote()) { <p class="muted small">{{ reviewNote() }}</p> }
+              }
 
               <h3>Reach them by</h3>
               <ul class="reach">
@@ -192,6 +205,9 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
       h3 { margin: 20px 0 8px; font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); } }
     .meta { margin: 4px 0 0; color: var(--text-secondary); font-size: .9rem; }
     .links { margin: 8px 0 0; display: flex; gap: 14px; font-size: .85rem; }
+    .review { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+    .review input { flex: 1; min-width: 0; font-size: .8rem; padding: 4px 8px; height: 30px; }
+    .small { font-size: .8rem; margin-top: 4px; }
     .why { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: .92rem; color: var(--text-primary); }
     .unsure { margin-left: 8px; font-size: .72rem; color: var(--warning-text); background: var(--warning-bg); border-radius: 999px; padding: 1px 8px; }
     .reach { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: .9rem;
@@ -221,6 +237,11 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
 export class OutreachSessionComponent implements OnInit, OnDestroy {
   private readonly sales = inject(SalesService);
   private readonly navCounts = inject(NavCountsService);
+  private readonly crm = inject(CrmService);
+  readonly reviewUrl = signal<string | null>(null);
+  readonly reviewBusy = signal(false);
+  readonly reviewCopied = signal(false);
+  readonly reviewNote = signal('');
   /** Follow-ups mode (V2 cadence): the businesses due a follow-up, one at a time, instead of new outreach. */
   readonly followUps = inject(ActivatedRoute).snapshot.data['mode'] === 'follow-ups';
   readonly fu = signal<FollowUpDraft | null>(null);
@@ -493,6 +514,29 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
     this.fu.set(null);
     this.manualText = {};
     this.opened.set(null);
+    this.reviewUrl.set(null);
+    this.reviewCopied.set(false);
+    this.reviewNote.set('');
+  }
+
+  /** A shareable one-page review of their online presence (paste the link into the message). */
+  makeReview(): void {
+    const id = this.ws()?.opportunity.id;
+    if (!id) return;
+    this.reviewBusy.set(true);
+    this.reviewNote.set('');
+    this.crm.generateWebsiteAudit(id).subscribe({
+      next: (res) => {
+        this.reviewBusy.set(false);
+        if (res.data.shareUrl) { this.reviewUrl.set(res.data.shareUrl); this.copyText(res.data.shareUrl); }
+        else this.reviewNote.set('A review link was already made for them; it now shows the updated review. Lost it? Make a new one from the business page.');
+      },
+      error: (e) => { this.reviewBusy.set(false); this.reviewNote.set(e?.error?.message || 'The review couldn’t be made — try again.'); },
+    });
+  }
+
+  copyText(text: string): void {
+    navigator.clipboard?.writeText(text).then(() => this.reviewCopied.set(true), () => undefined);
   }
 
   private fail(e: { error?: { message?: string } }): void {

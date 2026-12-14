@@ -134,6 +134,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
 
   // Research
   readonly audit = signal<WebsiteAudit | null>(null);
+  readonly auditUrl = signal<string | null>(null);
   readonly enrichment = signal<Enrichment | null>(null);
   readonly researchBusy = signal<string | null>(null);
 
@@ -221,6 +222,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
       if (this.queueMode()) this.queue.focus(this.id);
       this.tab.set((this.route.snapshot.queryParamMap.get('tab') as Tab) || 'activity');
       this.audit.set(null);
+      this.auditUrl.set(null);
       this.enrichment.set(null);
       this.load();
     });
@@ -668,9 +670,21 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
   runAudit(): void {
     this.researchBusy.set('audit');
     this.crm.generateWebsiteAudit(this.id).subscribe({
-      next: (res) => { this.researchBusy.set(null); this.audit.set(res.data.audit); },
-      error: (err) => { this.researchBusy.set(null); this.error.set(err.error?.message || 'The website check failed.'); },
+      next: (res) => { this.researchBusy.set(null); this.audit.set(res.data.audit); if (res.data.shareUrl) this.auditUrl.set(res.data.shareUrl); },
+      error: (err) => { this.researchBusy.set(null); this.error.set(err.error?.message || 'The review couldn’t be made.'); },
     });
+  }
+
+  /** The share token is stored hashed, so a lost link can only be replaced (the old one stops working). */
+  newAuditLink(): void {
+    this.crm.rotateWebsiteAuditLink(this.id).subscribe({
+      next: (res) => this.auditUrl.set(res.data.shareUrl),
+      error: (err) => this.error.set(err.error?.message || 'A new link couldn’t be made.'),
+    });
+  }
+
+  copyText(text: string): void {
+    navigator.clipboard?.writeText(text).then(() => this.notice.set('Link copied.'), () => undefined);
   }
 
   runEnrichment(): void {

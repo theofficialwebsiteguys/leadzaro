@@ -141,6 +141,8 @@ export interface WebsiteAudit {
 
 export interface PublicWebsiteAuditReport {
   businessName: string;
+  brandName?: string | null;
+  preparedBy?: string | null;
   website: string | null;
   score: number;
   summary: string;

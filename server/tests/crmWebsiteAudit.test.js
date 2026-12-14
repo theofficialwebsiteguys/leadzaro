@@ -66,7 +66,7 @@ describe('CRM website audits', () => {
     const publicView = await request(app).get(`/api/v1/crm/public-audit/${token}`);
     expect(publicView.status).toBe(200);
     const keys = Object.keys(publicView.body.data);
-    expect(keys.sort()).toEqual(['businessName', 'checks', 'generatedAt', 'score', 'summary', 'website'].sort());
+    expect(keys.sort()).toEqual(['brandName', 'businessName', 'checks', 'generatedAt', 'preparedBy', 'score', 'summary', 'website'].sort());
     expect(publicView.body.data.score).toBeGreaterThan(0);
   });
 
@@ -95,6 +95,49 @@ describe('CRM website audits', () => {
     expect(oldTokenView.status).toBe(404);
     const newTokenView = await request(app).get(`/api/v1/crm/public-audit/${newToken}`);
     expect(newTokenView.status).toBe(200);
+  });
+
+  test('a researched business gets a plain-language review from what research saw, never unshown or internal findings', async () => {
+    const { Opportunity, Organization, ResearchRun, Finding } = sequelize.models;
+    const org = await createOrganization(sequelize.models, { type: 'agency' });
+    const { user, password } = await createRoleAssignedMember(sequelize.models, { organizationId: org.id, roleKeys: ['sales_manager'] });
+    const login = await loginAs(app, user.email, password);
+    const auth = (r) => r.set('Authorization', `Bearer ${login.token}`);
+    const create = await auth(request(app).post('/api/v1/crm/opportunities').send({
+      leadData: { name: 'Reviewed Bakery', googlePlaceId: uniquePlaceId('audit5'), hasWebsite: true, website: 'https://bakery.example' },
+    }));
+    const opp = await Opportunity.findByPk(create.body.data.opportunity.id);
+    expect(opp.organizationId).toBeTruthy();
+    await Organization.update({ name: 'Reviewed Bakery', website: 'https://bakery.example' }, { where: { id: opp.organizationId } });
+    const base = { agencyOrganizationId: org.id, organizationId: opp.organizationId };
+    await ResearchRun.create({
+      ...base, status: 'done', finishedAt: new Date(),
+      outcome: { website: { url: 'https://bakery.example', status: 'ok', pagesChecked: 3, secure: true }, site: { signals: { viewport: true } } },
+    });
+    await Finding.bulkCreate([
+      { ...base, category: 'no_online_ordering', observation: 'Couldn’t find online ordering on the 3 pages of bakery.example we checked.', confidence: 'likely', priority: 12 },
+      { ...base, category: 'outdated_site', observation: 'Maybe old', confidence: 'possible', priority: 10 },
+      { ...base, category: 'not_https', observation: 'Not secure', confidence: 'confirmed', status: 'dismissed', priority: 12 },
+      { ...base, category: 'site_unreachable', observation: 'One failed check isn’t proof it’s down — open it yourself before mentioning it.', confidence: 'possible', priority: 15 },
+    ]);
+
+    const gen = await auth(request(app).post(`/api/v1/crm/opportunities/${opp.id}/website-audit`));
+    expect(gen.status).toBe(200);
+    const token = gen.body.data.shareUrl.split('/audit/')[1];
+    const view = (await request(app).get(`/api/v1/crm/public-audit/${token}`)).body.data;
+    expect(view.businessName).toBe('Reviewed Bakery');
+    expect(view.preparedBy).toBeTruthy();
+    const byKey = Object.fromEntries(view.checks.map((c) => [c.key, c]));
+    expect(byKey.ordering.passed).toBe(false);
+    expect(byKey.ordering.detail).toMatch(/customers have to call/);
+    expect(byKey.secure.passed).toBe(true); // the dismissed finding is hidden; the crawl saw https
+    expect(byKey.mobile.passed).toBe(true);
+    expect(byKey.contact.passed).toBe(true);
+    expect(byKey.current).toBeUndefined(); // "possible" findings aren't shown
+    expect(byKey.site_loads).toBeUndefined();
+    const text = JSON.stringify(view);
+    expect(text).not.toMatch(/open it yourself|Leadzaro|pages of bakery/);
+    expect(view.summary).toMatch(/1 thing that could be costing Reviewed Bakery customers/);
   });
 
   test('viewing/generating an audit is scoped to the caller\'s own agency; viewing before generation is a clean 404', async () => {

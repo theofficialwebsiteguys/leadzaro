@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { CrmService } from '../../core/services/crm.service';
@@ -18,6 +18,12 @@ export class PublicAuditComponent implements OnInit {
   loading = signal(true);
   loadError = signal('');
   report = signal<PublicWebsiteAuditReport | null>(null);
+  readonly toImprove = computed(() => (this.report()?.checks ?? []).filter((c) => !c.passed));
+  readonly working = computed(() => (this.report()?.checks ?? []).filter((c) => c.passed));
+
+  host(url: string): string {
+    try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
+  }
 
   ngOnInit() {
     const token = this.route.snapshot.paramMap.get('token') ?? '';
