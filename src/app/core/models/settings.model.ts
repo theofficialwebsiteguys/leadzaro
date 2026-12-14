@@ -137,4 +137,8 @@ export interface GmailConnection {
   connectedAt: string | null;
   lastUsedAt: string | null;
   lastError: string | null;
+  /** V2 Phase 4: allowed to read replies (gmail.readonly), and how sync is going. */
+  readsReplies?: boolean;
+  lastSyncedAt?: string | null;
+  lastSyncError?: string | null;
 }

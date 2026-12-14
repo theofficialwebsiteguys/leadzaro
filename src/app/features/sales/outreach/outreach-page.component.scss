@@ -78,3 +78,10 @@
 .m-subj { display: block; font-size: .82rem; } .m-outcome { display: inline-block; font-size: .72rem; font-weight: 700; color: var(--text-secondary); }
 .m-body { margin: 2px 0 0; white-space: pre-wrap; color: var(--text-primary); max-height: 160px; overflow: hidden; }
 .t-foot { display: flex; gap: 8px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--border); .muted { margin-right: auto; font-size: .78rem; } }
+
+// V2 Phase 4: reply intent and the reply box in the thread panel.
+.m-outcome.intent { background: var(--primary-light, #eef2ff); color: var(--primary-dark, #3730a3); }
+.m-outcome.intent[data-intent='unsubscribe'], .m-outcome.intent[data-intent='not_interested'] { background: #fef2f2; color: #991b1b; }
+.m-ai { margin: 4px 0 0; font-size: .78rem; color: var(--text-secondary); }
+.t-reply { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 6px; display: flex; flex-direction: column; gap: 8px; }
+.t-reply-actions { display: flex; gap: 8px; }

@@ -337,6 +337,12 @@ function presentActivity(a) {
     fromAddress: json.fromAddress,
     provider: json.provider,
     providerMessageId: json.providerMessageId,
+    // V2 Phase 4: what a reply means, with a summary and the suggested next step.
+    intent: json.intent || null,
+    intentLabel: json.intentDetail?.label || null,
+    intentSummary: json.intentDetail?.summary || null,
+    intentNextStep: json.intentDetail?.nextStep || null,
+    laterDate: json.intentDetail?.laterDate || null,
     errorMessage: json.errorMessage,
     durationSeconds: json.durationSeconds,
     occurredAt: json.occurredAt || json.createdAt,

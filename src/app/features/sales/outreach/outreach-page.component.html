@@ -1,9 +1,10 @@
 <div class="page outreach">
   <header class="page-header">
     <div>
-      <h1>Conversations</h1>
-      <p>Every business you’re talking to, sorted by what needs you. Click one to see the whole thread.</p>
+      <h1>Inbox</h1>
+      <p>Every business you’re talking to, sorted by what needs you. Email replies arrive here on their own; click one to see the whole thread.</p>
     </div>
+    <button type="button" class="btn btn-outline btn-sm" (click)="checkReplies()" [disabled]="syncing()">{{ syncing() ? 'Checking…' : 'Check for replies' }}</button>
   </header>
 
   @if (channels(); as ch) {
@@ -106,15 +107,32 @@
                         <span>{{ e.at | date: 'MMM d, h:mm a' }}</span>
                       </div>
                       @if (a.subject) { <strong class="m-subj">{{ a.subject }}</strong> }
-                      @if (a.outcomeLabel) { <span class="m-outcome">{{ a.outcomeLabel }}</span> }
+                      @if (a.intentLabel) { <span class="m-outcome intent" [attr.data-intent]="a.intent">{{ a.intentLabel }}</span> }
+                      @else if (a.outcomeLabel) { <span class="m-outcome">{{ a.outcomeLabel }}</span> }
                       @if (a.body || a.note) { <p class="m-body">{{ a.body || a.note }}</p> }
-                      @if (a.status === 'failed' || a.status === 'undelivered') { <span class="tag tag-danger">Not delivered{{ a.errorMessage ? ': ' + a.errorMessage : '' }}</span> }
+                      @if (a.status === 'failed' || a.status === 'undelivered' || a.status === 'bounced') { <span class="tag tag-danger">{{ a.status === 'bounced' ? 'Bounced' : 'Not delivered' }}{{ a.errorMessage ? ': ' + a.errorMessage : '' }}</span> }
+                      @if (a.intentSummary || a.intentNextStep) { <p class="m-ai">@if (a.intentSummary) { {{ a.intentSummary }} }@if (a.intentNextStep) { <strong>Next:</strong> {{ a.intentNextStep }} }</p> }
                     </li>
                   } @else if (e.note) {
                     <li class="msg note"><div class="m-meta"><span>Note · {{ e.note.user?.name }}</span><span>{{ e.at | date: 'MMM d, h:mm a' }}</span></div><p class="m-body">{{ e.note.content }}</p></li>
                   }
                 } @empty { <li class="muted">No messages yet.</li> }
               </ol>
+              @if (canSend() && lastInbound() && !w.opportunity.doNotContact) {
+                <section class="t-reply">
+                  @if (reply(); as r) {
+                    @for (x of [r]; track x.key) {
+                      @for (warn of x.warnings; track warn) { <div class="alert alert-warning">{{ warn }}</div> }
+                      <app-composer [ws]="w" channel="email" [preset]="{ subject: x.subject, body: x.body }" [replyTo]="{ activityId: x.activityId, to: x.to }" [followUp]="false" (sent)="replySent()" (closed)="reply.set(null)" />
+                    }
+                  } @else {
+                    <div class="t-reply-actions">
+                      <button type="button" class="btn btn-primary btn-sm" (click)="suggestReply()" [disabled]="suggesting()">{{ suggesting() ? 'Writing…' : 'Suggest a reply' }}</button>
+                      <button type="button" class="btn btn-ghost btn-sm" (click)="writeReply()">Write my own</button>
+                    </div>
+                  }
+                </section>
+              }
               <footer class="t-foot">
                 <span class="muted">@if (w.opportunity.nextActionAt) { Next: {{ nextActionLabel(w.opportunity.nextActionType) }} {{ w.opportunity.nextActionAt | relativeDay }} } @else { No next step set }</span>
                 <a class="btn btn-ghost btn-sm" [routerLink]="['/app/leads', w.opportunity.id]">Full record</a>

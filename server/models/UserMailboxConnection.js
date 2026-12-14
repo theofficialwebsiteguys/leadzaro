@@ -21,6 +21,10 @@ module.exports = (sequelize) => {
     lastUsedAt: { type: DataTypes.DATE, allowNull: true },
     lastErrorMessage: { type: DataTypes.STRING(500), allowNull: true },
     lastErrorAt: { type: DataTypes.DATE, allowNull: true },
+    // V2 Phase 4: where reply sync left off.
+    gmailHistoryId: { type: DataTypes.STRING(40), allowNull: true },
+    lastSyncedAt: { type: DataTypes.DATE, allowNull: true },
+    lastSyncError: { type: DataTypes.STRING(300), allowNull: true },
   });
 
   UserMailboxConnection.STATUSES = STATUSES;

@@ -230,6 +230,11 @@ export interface Activity {
   fromAddress?: string | null;
   provider?: string | null;
   providerMessageId?: string | null;
+  intent?: string | null;
+  intentLabel?: string | null;
+  intentSummary?: string | null;
+  intentNextStep?: string | null;
+  laterDate?: string | null;
   errorMessage: string | null;
   durationSeconds: number | null;
   occurredAt: string;

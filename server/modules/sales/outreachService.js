@@ -13,6 +13,7 @@ const workspaceService = require('./workspaceService');
 const paymentRequestService = require('./paymentRequestService');
 const { unresolvedIn } = require('./templateService');
 const introEmail = require('./introEmailService');
+const suppression = require('../inbox/suppressionService');
 const {
   invalid, isUniqueViolation, isEmail, toE164, phoneKey, assertNoSecrets,
 } = require('./salesCommon');
@@ -89,6 +90,12 @@ async function assertNotSuppressed(ctx, to) {
     attributes: ['id'],
   }) : null;
   if (contact || optedOut) throw invalid(`${to} is marked do not contact. It can’t be emailed from Leadzaro.`, 409, { code: 'suppressed' });
+  // V2 Phase 4: the suppression list (opt-out replies, bounces, by hand).
+  const listed = await suppression.findForEmail(ctx.agencyId, to);
+  if (listed) {
+    const why = { bounce: 'bounced before', reply: 'asked not to be contacted', sms: 'opted out by text' }[listed.source] || 'is on the do-not-contact list';
+    throw invalid(`${to} ${why}. It can’t be emailed from Leadzaro.`, 409, { code: 'suppressed' });
+  }
 }
 
 /**
@@ -145,6 +152,16 @@ async function send(ctx, opportunityId, input) {
     const ready = await channels.emailReady(ctx);
     if (!ready.ok) throw invalid(ready.message, 503, { code: 'email_not_connected' });
   }
+  // V2 Phase 4: answering a reply keeps the email in the same thread.
+  let thread = null;
+  if (channel === 'email' && /^[0-9a-f-]{36}$/i.test(String(input.replyToActivityId || ''))) {
+    const answered = await OutreachActivity.findOne({
+      where: {
+        id: input.replyToActivityId, opportunityId: opportunity.id, organizationId: ctx.agencyId, direction: 'inbound',
+      },
+    });
+    if (answered?.providerThreadId) thread = { threadId: answered.providerThreadId, messageId: answered.intentDetail?.rfcMessageId || null };
+  }
   const user = await User.findByPk(ctx.userId, { attributes: ['id', 'name', 'email'] });
   let activity;
   try {
@@ -176,7 +193,7 @@ async function send(ctx, opportunityId, input) {
 
   const result = channel === 'email'
     ? await channels.sendEmail({
-      to, subject, body, fromName: user?.name, replyTo: user?.email, activityId: activity.id, userId: ctx.userId, agencyId: ctx.agencyId,
+      to, subject, body, fromName: user?.name, replyTo: user?.email, activityId: activity.id, userId: ctx.userId, agencyId: ctx.agencyId, thread,
     })
     : await channels.sendSms({ to, body });
 
@@ -190,7 +207,7 @@ async function send(ctx, opportunityId, input) {
 
   // "sent" means the provider accepted it; delivery, bounces and replies are only recorded from real events.
   await activity.update({
-    status: result.status, providerMessageId: result.providerMessageId || null, fromAddress: result.from || null, provider: result.provider || activity.provider,
+    status: result.status, providerMessageId: result.providerMessageId || null, providerThreadId: result.providerThreadId || null, fromAddress: result.from || null, provider: result.provider || activity.provider,
   });
   if (channel === 'email' && opportunity.emailDraft) await opportunity.update({ emailDraft: null });
   await afterSend(ctx, opportunity, activity, {

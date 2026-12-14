@@ -214,6 +214,8 @@ export class ComposerComponent implements OnInit {
   readonly followUp = input(true);
   /** A courtesy note (thank-you): sending it doesn't move a parked lead back into active outreach. */
   readonly courtesy = input(false);
+  /** V2 Phase 4: answering a reply — sent to their address, in the same Gmail thread. */
+  readonly replyTo = input<{ activityId: string; to: string | null } | null>(null);
   readonly sent = output<Workspace | null>();
   readonly closed = output<void>();
   /** V2: the per-channel versions of a fresh intro draft (Facebook, Instagram, contact form). */
@@ -283,6 +285,8 @@ export class ComposerComponent implements OnInit {
     }
     const businessValue = ws.business[field];
     if (businessValue && !list.some((r) => r.value === businessValue)) list.push({ value: businessValue, label: `${ws.business.name} — ${businessValue}`, contactId: null });
+    const replyAddress = this.channel() === 'email' ? this.replyTo()?.to : null;
+    if (replyAddress && !list.some((r) => r.value.toLowerCase() === replyAddress.toLowerCase())) list.unshift({ value: replyAddress, label: `${replyAddress} (who replied)`, contactId: null });
     return list;
   });
   readonly groupedTemplates = computed(() => {
@@ -312,6 +316,8 @@ export class ComposerComponent implements OnInit {
 
   ngOnInit(): void {
     this.recipient = this.recipients()[0]?.value ?? '';
+    const replyAddress = this.replyTo()?.to;
+    if (replyAddress) this.recipient = this.recipients().find((r) => r.value.toLowerCase() === replyAddress.toLowerCase())?.value ?? this.recipient;
     if (!this.followUp()) this.nextAt = '';
     if (this.intro()) {
       this.sales.templates({ channel: 'email' }).subscribe({ next: (list) => this.templates.set(list), error: () => undefined });
@@ -489,6 +495,7 @@ export class ComposerComponent implements OnInit {
       confirmOwner: this.confirmOwner,
       confirmRecent: this.confirmRecent,
       intent: this.intro() ? 'intro' : (this.courtesy() ? 'courtesy' : null),
+      replyToActivityId: this.replyTo()?.activityId ?? null,
       nextAction: this.nextAt ? { at: new Date(this.nextAt).toISOString(), type: 'follow_up', note: this.nextNote || null } : null,
     }).subscribe({
       next: () => {

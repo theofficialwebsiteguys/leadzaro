@@ -12,15 +12,22 @@ const { recordAudit } = require('../../core/audit/auditService');
 /**
  * Sending sales email from each person's own Google Workspace mailbox
  * (ADR 0015). One OAuth client for Leadzaro; each employee connects their
- * own mailbox once. Only the gmail.send scope (plus openid/email to learn
- * which address was connected) is requested — Leadzaro can send as them
- * but can't read their mail. The refresh token is stored encrypted and
+ * own mailbox once. Scopes: gmail.send, plus (V2 Phase 4) gmail.readonly so
+ * replies from businesses we contacted can be matched — reply sync only
+ * imports messages that belong to a known business, never other mail —
+ * and openid/email to learn which address was connected. The refresh token is stored encrypted and
  * never leaves the server. The sender is always the logged-in person's
  * own connection; there is no fallback to a shared account.
  */
 
-const SCOPES = ['https://www.googleapis.com/auth/gmail.send', 'openid', 'email'];
+const SCOPES = ['https://www.googleapis.com/auth/gmail.send', 'https://www.googleapis.com/auth/gmail.readonly', 'openid', 'email'];
 const SEND_SCOPE = SCOPES[0];
+const READ_SCOPE = SCOPES[1];
+
+/** True when this connection may read replies (granted gmail.readonly). */
+function canRead(connection) {
+  return Boolean(connection && connection.status === 'connected' && String(connection.scopes || '').split(/\s+/).includes(READ_SCOPE));
+}
 const CALLBACK_PATH = '/api/v1/integrations/gmail/callback';
 const STATE_COOKIE = 'lz_gmail_oauth';
 const STATE_PURPOSE = 'gmail_connect';
@@ -69,6 +76,10 @@ function present(connection) {
     connectedAt: connection?.connectedAt || null,
     lastUsedAt: connection?.lastUsedAt || null,
     lastError: connection?.status === 'error' ? connection.lastErrorMessage : null,
+    // V2 Phase 4: reply sync needs the read permission; older connections reconnect once.
+    readsReplies: canRead(connection),
+    lastSyncedAt: connection?.lastSyncedAt || null,
+    lastSyncError: connection?.lastSyncError || null,
   };
 }
 
@@ -190,7 +201,7 @@ function buildRaw(message) {
  * connection as needing a reconnect.
  */
 async function sendAs({
-  userId, agencyId, fromName, to, subject, text, headers,
+  userId, agencyId, fromName, to, subject, text, headers, threadId = null,
 }) {
   const connection = await findConnection(userId, agencyId);
   if (!connection || connection.status !== 'connected') {
@@ -210,10 +221,10 @@ async function sendAs({
     const raw = await buildRaw({
       from: safeName ? `"${safeName}" <${connection.email}>` : connection.email, to, subject, text, headers,
     });
-    const res = await google.gmail({ version: 'v1', auth: client }).users.messages.send({ userId: 'me', requestBody: { raw } });
+    const res = await google.gmail({ version: 'v1', auth: client }).users.messages.send({ userId: 'me', requestBody: { raw, ...(threadId ? { threadId } : {}) } });
     await connection.update({ lastUsedAt: new Date() });
     return {
-      ok: true, providerMessageId: res.data.id || null, from: connection.email, provider: 'gmail',
+      ok: true, providerMessageId: res.data.id || null, providerThreadId: res.data.threadId || null, from: connection.email, provider: 'gmail',
     };
   } catch (err) {
     const reason = err?.response?.data?.error;
@@ -228,6 +239,20 @@ async function sendAs({
   }
 }
 
+/** An authorised Gmail client for a stored connection, or null if it can't be used. */
+function gmailClientFor(connection) {
+  let refreshToken;
+  try {
+    ({ refreshToken } = decryptJson(connection.refreshTokenCiphertext, tokenContext(connection.userId, connection.agencyOrganizationId)));
+  } catch {
+    return null;
+  }
+  const client = oauthClient();
+  client.setCredentials({ refresh_token: refreshToken });
+  return google.gmail({ version: 'v1', auth: client });
+}
+
 module.exports = {
+  canRead, gmailClientFor, READ_SCOPE,
   configured, redirectUri, status, startConnect, handleCallback, disconnect, sendAs, findConnection, stateCookieOptions, STATE_COOKIE,
 };

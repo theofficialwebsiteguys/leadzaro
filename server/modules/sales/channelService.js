@@ -111,7 +111,7 @@ async function emailReady(ctx) {
 }
 
 async function sendEmail({
-  to, subject, body, fromName, replyTo, activityId, userId, agencyId,
+  to, subject, body, fromName, replyTo, activityId, userId, agencyId, thread = null,
 }) {
   const redirectTo = env.SALES_EMAIL_TEST_REDIRECT;
   if (gmail.configured()) {
@@ -122,11 +122,15 @@ async function sendEmail({
       to: redirectTo || to,
       subject: redirectTo ? `[TEST — would go to ${to}] ${subject}` : subject,
       text: body,
-      headers: activityId ? { 'X-Leadzaro-Activity': activityId } : undefined,
+      headers: {
+        ...(activityId ? { 'X-Leadzaro-Activity': activityId } : {}),
+        ...(thread?.messageId && !redirectTo ? { 'In-Reply-To': thread.messageId, References: thread.messageId } : {}),
+      },
+      threadId: redirectTo ? null : thread?.threadId || null,
     });
     if (!result.ok) return { ok: false, error: result.error };
     return {
-      ok: true, providerMessageId: result.providerMessageId, status: 'sent', from: result.from, provider: redirectTo ? 'gmail_test' : 'gmail',
+      ok: true, providerMessageId: result.providerMessageId, providerThreadId: result.providerThreadId || null, status: 'sent', from: result.from, provider: redirectTo ? 'gmail_test' : 'gmail',
     };
   }
   if (!isSmtpConfigured()) throw invalid('Email sending is not connected. Use “Open in my email app” and log it, or ask an administrator to connect email.', 503);

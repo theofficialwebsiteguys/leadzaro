@@ -95,6 +95,7 @@ const DiscoveredPlace = require('./DiscoveredPlace')(sequelize);
 // Leadzaro V2 brands, findings and drafts (ADR 0019)
 const Brand = require('./Brand')(sequelize);
 const Finding = require('./Finding')(sequelize);
+const SuppressionEntry = require('./SuppressionEntry')(sequelize);
 
 const models = {
   User,
@@ -185,6 +186,7 @@ const models = {
   DiscoveredPlace,
   Brand,
   Finding,
+  SuppressionEntry,
 };
 
 // Run associations

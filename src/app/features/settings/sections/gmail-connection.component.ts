@@ -32,8 +32,13 @@ import { GmailConnection } from '../../../core/models/settings.model';
               <dt>Sends as</dt><dd><strong>{{ s.email }}</strong></dd>
               <dt>Connected</dt><dd>{{ s.connectedAt | date: 'MMM d, y' }}</dd>
               <dt>Last used</dt><dd>{{ s.lastUsedAt ? (s.lastUsedAt | date: 'MMM d, h:mm a') : 'Not yet' }}</dd>
+              @if (s.readsReplies) { <dt>Replies checked</dt><dd>{{ s.lastSyncedAt ? (s.lastSyncedAt | date: 'MMM d, h:mm a') : 'Starting soon' }}</dd> }
             </dl>
-            <p class="form-hint">Leadzaro can only send as you — it can’t read your inbox. You can also remove access any time from your Google Account → Security → Third-party connections.</p>
+            @if (s.readsReplies && s.lastSyncError) { <div class="alert alert-warning">{{ s.lastSyncError }}</div> }
+            @if (!s.readsReplies) {
+              <div class="alert alert-info">Reconnect once so replies from businesses show up in your Inbox automatically. Google will ask for permission to read email; Leadzaro only imports replies from businesses you contacted.</div>
+            }
+            <p class="form-hint">Leadzaro sends as you and, once allowed, picks up replies from businesses you contacted through Leadzaro. It never imports other mail. You can remove access any time from your Google Account → Security → Third-party connections.</p>
           } @else if (s.needsReconnect) {
             <div class="alert alert-warning">Your connection to {{ s.email }} stopped working{{ s.lastError ? ': ' + s.lastError : '' }}. Reconnect it to keep sending from Leadzaro.</div>
           } @else {

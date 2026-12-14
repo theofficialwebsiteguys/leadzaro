@@ -17,6 +17,7 @@ const { runInBackground } = require('./background');
  */
 
 const definitions = new Map(); // name → { handler, concurrency, retryLimit, expireInSeconds }
+const schedules = new Map(); // name → cron (UTC); only runs while the queue is running
 let boss = null;
 let starting = null;
 
@@ -28,6 +29,11 @@ function defineJob(name, handler, { concurrency = 2, retryLimit = 2, expireInSec
   definitions.set(name, {
     handler, concurrency, retryLimit, expireInSeconds,
   });
+}
+
+/** Runs a defined job on a cron schedule (UTC) while the queue runs. Call at module load. */
+function scheduleJob(name, cron) {
+  schedules.set(name, cron);
 }
 
 function connectionOptions() {
@@ -69,6 +75,10 @@ async function startQueue() {
         // eslint-disable-next-line no-await-in-loop
         await instance.work(name, { localConcurrency: def.concurrency, batchSize: 1 }, async ([job]) => def.handler(job.data, { jobId: job.id }));
       }
+      for (const [name, cron] of schedules) {
+        // eslint-disable-next-line no-await-in-loop
+        if (definitions.has(name)) await instance.schedule(name, cron, {}, { tz: 'UTC' });
+      }
       boss = instance;
       process.once('SIGTERM', () => { instance.stop({ graceful: true, timeout: 20000 }).catch(() => {}); });
       log(`started (${definitions.size} job types)`);
@@ -104,5 +114,5 @@ function queueRunning() {
 }
 
 module.exports = {
-  defineJob, startQueue, enqueue, queueRunning,
+  defineJob, scheduleJob, startQueue, enqueue, queueRunning,
 };

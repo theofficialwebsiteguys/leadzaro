@@ -72,6 +72,9 @@ export class SalesService {
   sessionStatus() { return this.get<{ ready: number; capped: boolean }>('/session'); }
   sessionNext(skip: string[] = []) { return this.send<SessionNext>('post', '/session/next', { skip }); }
   sessionRelease(id: string) { return this.send<{ released: boolean }>('post', `/session/${id}/release`); }
+  // Inbox (V2 Phase 4)
+  inboxSync() { return this.send<{ ok: boolean; checked: number; replies: number; bounces: number; optOuts: number; error?: string }>('post', '/inbox/sync'); }
+  suggestReply(id: string) { return this.send<{ subject: string; body: string; to: string | null; replyToActivityId: string; warnings: string[]; model: string }>('post', `/leads/${id}/suggest-reply`); }
   sessionNeedsResearch(id: string, note?: string) { return this.send<{ ok: boolean }>('post', `/session/${id}/needs-research`, { note }); }
   logReply(id: string, body: unknown) { return this.send<Workspace>('post', `/leads/${id}/replies`, body); }
   replyHandled(id: string) { return this.send<Workspace>('post', `/leads/${id}/reply-handled`); }

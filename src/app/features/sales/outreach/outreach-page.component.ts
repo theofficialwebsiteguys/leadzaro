@@ -11,6 +11,7 @@ import {
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { DialogComponent } from '../../../shared/dialog/dialog.component';
 import { RelativeDayPipe, nextActionLabel } from '../shared/sales-format';
+import { ComposerComponent } from '../workspace/composer.component';
 import { DatePipe } from '@angular/common';
 import {
   Activity, ConversationCounts, LeadNote, Workspace,
@@ -26,7 +27,7 @@ type Tab = 'conversations' | 'templates';
 @Component({
   selector: 'app-outreach-page',
   standalone: true,
-  imports: [RouterLink, FormsModule, KeyValuePipe, IconComponent, DialogComponent, RelativeDayPipe, DatePipe],
+  imports: [RouterLink, FormsModule, KeyValuePipe, IconComponent, DialogComponent, RelativeDayPipe, DatePipe, ComposerComponent],
   templateUrl: './outreach-page.component.html',
   styleUrl: './outreach-page.component.scss',
 })
@@ -77,6 +78,14 @@ export class OutreachPageComponent implements OnInit {
     ];
     return entries.sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
   });
+  /** V2 Phase 4: the reply being written in the thread panel (AI-suggested or blank). */
+  readonly reply = signal<{ key: number; subject: string; body: string; to: string | null; activityId: string; warnings: string[] } | null>(null);
+  readonly suggesting = signal(false);
+  readonly syncing = signal(false);
+  readonly lastInbound = computed(() => [...(this.thread()?.activities ?? [])]
+    .filter((a) => a.direction === 'inbound')
+    .sort((a, b) => new Date(b.occurredAt || b.createdAt).getTime() - new Date(a.occurredAt || a.createdAt).getTime())[0] ?? null);
+  readonly canSend = computed(() => this.org.hasPermission('outreach.create'));
   filter = 'needs_reply';
   scope = 'mine';
   q = '';
@@ -141,9 +150,53 @@ export class OutreachPageComponent implements OnInit {
 
   private autoPicked = false;
 
+  /** Checks my own Gmail for replies now (it also runs every few minutes on its own). */
+  checkReplies(): void {
+    this.syncing.set(true);
+    this.sales.inboxSync().subscribe({
+      next: (r) => {
+        this.syncing.set(false);
+        this.message.set(r.replies || r.bounces || r.optOuts
+          ? `Found ${r.replies} new repl${r.replies === 1 ? 'y' : 'ies'}${r.bounces ? `, ${r.bounces} bounce${r.bounces === 1 ? '' : 's'}` : ''}${r.optOuts ? `, ${r.optOuts} opt-out${r.optOuts === 1 ? '' : 's'}` : ''}.`
+          : 'No new replies.');
+        this.loadConversations();
+      },
+      error: (err) => { this.syncing.set(false); this.message.set(err.error?.message || 'Replies could not be checked.'); },
+    });
+  }
+
+  suggestReply(): void {
+    const w = this.thread();
+    if (!w) return;
+    this.suggesting.set(true);
+    this.sales.suggestReply(w.opportunity.id).subscribe({
+      next: (r) => {
+        this.suggesting.set(false);
+        this.reply.set({ key: Date.now(), subject: r.subject, body: r.body, to: r.to, activityId: r.replyToActivityId, warnings: r.warnings });
+      },
+      error: (err) => { this.suggesting.set(false); this.message.set(err.error?.message || 'No reply could be suggested.'); },
+    });
+  }
+
+  writeReply(): void {
+    const last = this.lastInbound();
+    if (!last) return;
+    const subject = last.subject ? (/^re:/i.test(last.subject) ? last.subject : `Re: ${last.subject}`) : '';
+    this.reply.set({ key: Date.now(), subject, body: '', to: last.fromAddress ?? null, activityId: last.id, warnings: [] });
+  }
+
+  replySent(): void {
+    this.reply.set(null);
+    this.message.set('Reply sent.');
+    const id = this.threadId();
+    if (id) this.sales.workspace(id).subscribe({ next: (w) => this.thread.set(w), error: () => undefined });
+    this.loadConversations();
+  }
+
   openThread(c: Conversation): void {
     this.threadId.set(c.opportunityId);
     this.thread.set(null);
+    this.reply.set(null);
     this.sales.workspace(c.opportunityId).subscribe({ next: (w) => this.thread.set(w), error: () => this.threadId.set(null) });
   }
 

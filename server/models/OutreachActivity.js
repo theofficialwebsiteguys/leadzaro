@@ -57,6 +57,10 @@ module.exports = (sequelize) => {
     fromAddress: { type: DataTypes.STRING(255), allowNull: true },
     provider: { type: DataTypes.STRING(30), allowNull: true },
     providerMessageId: { type: DataTypes.STRING(100), allowNull: true },
+    // V2 Phase 4: the Gmail thread (replies match on it) and what a reply means.
+    providerThreadId: { type: DataTypes.STRING(100), allowNull: true },
+    intent: { type: DataTypes.STRING(30), allowNull: true },
+    intentDetail: { type: DataTypes.JSONB, allowNull: true },
     errorMessage: { type: DataTypes.STRING(500), allowNull: true },
     idempotencyKey: { type: DataTypes.STRING(100), allowNull: true, unique: true },
     templateId: { type: DataTypes.UUID, allowNull: true },

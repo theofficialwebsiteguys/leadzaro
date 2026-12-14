@@ -40,6 +40,7 @@ const analysis = require('../research/analysisService');
 const brands = require('../brands/brandService');
 const aiDraft = require('./aiDraftService');
 const session = require('./sessionService');
+const gmailSync = require('../inbox/gmailSyncService');
 
 /**
  * Sales workflow API (ADR 0011), mounted at /api/v1/sales. Every route
@@ -132,6 +133,10 @@ router.get('/session', sessionAccess, handle((ctx) => session.status(ctx)));
 router.post('/session/next', sessionAccess, handle((ctx, req) => session.next(ctx, req.body || {})));
 router.post('/session/:id/release', sessionAccess, handle((ctx, req) => session.release(ctx, req.params.id)));
 router.post('/session/:id/needs-research', sessionAccess, handle((ctx, req) => session.needsResearch(ctx, req.params.id, req.body || {})));
+
+// Inbox (V2 Phase 4): check my own mailbox for replies now; a suggested answer to the latest reply.
+router.post('/inbox/sync', requirePermission('outreach.read'), discoveryLimiter, handle((ctx) => gmailSync.syncMine(ctx)));
+router.post('/leads/:id/suggest-reply', requirePermission('outreach.create'), discoveryLimiter, handle((ctx, req) => aiDraft.suggestReply(ctx, req.params.id)));
 router.post('/leads/:id/assign', requirePermission('leads.save'), read, handle((ctx, req) => workspace.assign(ctx, req.params.id, req.body?.userId)));
 router.post('/leads/:id/archive', requireAnyPermission(['leads.archive', 'crm.manage_pipeline']), handle(async (ctx, req) => {
   await opportunityService.archive(req.params.id, ctx.agencyId);

@@ -590,10 +590,40 @@ Note: the session only offers businesses assigned to the user or to nobody. On t
 Added channels: `facebook`, `instagram`, `contact_form` (pipeline `CHANNELS`, outcome type map).
 
 ### Phase 4 — Inbox & follow-ups
-- [ ] Gmail `gmail.readonly` re-consent; history polling sync; thread matching; bounces
-- [ ] `SuppressionEntries` + opt-out handling
-- [ ] Reply intent + suggested replies; Inbox views
-- [ ] Cadence engine (approval-based) + stop rules; manual-channel reply logging
+- [x] Gmail reply sync (`server/modules/inbox/gmailSyncService.js`):
+  - **Permission:** `gmail.readonly` is requested on connect; Settings asks existing connections to reconnect once.
+  - **Schedule:** the pg-boss cron runs every 5 minutes, plus "Check for replies" in the Inbox. It uses history.list and catches up the last 14 days when history is missing.
+  - **Matching:** by the Gmail thread of an email we sent, else by a sender address on file for a business we contacted. Other mail is never stored.
+  - **Bounces:** the activity is marked bounced, the contact point is marked bounced, and the address is suppressed.
+  - **Answers in the same thread:** sent emails store `providerThreadId`. Replies keep the `Message-ID` and are sent with `In-Reply-To` and the `threadId`.
+- [x] `SuppressionEntries` (email / domain / phone / business), checked before every email send. An opt-out reply ("no thanks", "remove me"…) suppresses the address, marks the business do-not-contact on all its deals and clears its follow-ups.
+- [x] Reply intent (Haiku, with word rules as fallback and as an opt-out safety net):
+  - interested / pricing / examples / question / not interested / has provider / later / out of office / wrong contact / unsubscribe
+  - each reply gets a one-line summary and a suggested next step
+  - "later" with a date moves the follow-up to that date
+  - out-of-office replies don't count as a reply
+- [x] Suggested reply (Sonnet, on demand, checked for prices, promises and links), shown in the Inbox thread panel with the composer. "Conversations" is renamed Inbox.
+- [ ] *Deferred:* per-brand cadence engine with AI-drafted follow-ups. Follow-ups still use the existing next-step scheduling (the composer sets a follow-up date; "Follow-up due" queues in Today and the Inbox), and the stop rules above apply. Manual-channel replies are logged with the existing outcome flow; it now accepts facebook, instagram and contact_form.
+
+**Phase 4 completion note (2026-12-14, lean).**
+
+Done:
+- Migration `20261215120001-inbox-sync-suppression`, applied to the dev DB.
+- `ng build` passes.
+- Dev-DB smoke with a fake Gmail message, no AI:
+  - a reply in our thread is stored with the quoted text cut and its Message-ID kept
+  - the deal moves to "needs reply"
+  - a duplicate is ignored
+  - mail from an unknown sender is not stored
+- Send-path tests (`guidedWorkflow`, `qualificationHandoff`): 26/27 pass. The one failure, simulate-payment returning 403, comes from the environment: the dev `.env` has a real Stripe key, so the adapter is not in mock mode. Not caused by V2.
+
+Not verified:
+- real Gmail sync (it needs the reconnect below)
+- the Inbox UI in a browser
+
+**User steps:**
+1. Google Cloud Console → OAuth consent screen. Check that the user type is **Internal**, and add the `…/auth/gmail.readonly` scope under Data access.
+2. Each person: Settings → My account → Reconnect Gmail.
 
 ### Phase 5 — Conversion & learning
 - [ ] Resume and merge the `kickoff-wip` branch (ADR 0018) as the "send next steps / pay" link
