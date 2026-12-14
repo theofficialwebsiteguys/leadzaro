@@ -1,4 +1,5 @@
-import { Component, ElementRef, OnInit, computed, inject, input, output, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, OnInit, computed, effect, inject, input, output, signal, untracked, viewChild } from '@angular/core';
+import { beforeSignoff } from '../shared/before-signoff';
 import { FormsModule } from '@angular/forms';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
@@ -221,6 +222,13 @@ export class ComposerComponent implements OnInit {
   readonly preset = input<{ subject: string; body: string } | null>(null);
   /** A line to start the message with, e.g. why we're reaching out (ADR 0017) — inserted after the greeting, still editable. */
   readonly insert = input<string | null>(null);
+  /** A paragraph added later by the screen (e.g. a free review link), placed before the sign-off; edits are kept. */
+  readonly addLine = input<string | null>(null);
+  private readonly addLineEffect = effect(() => {
+    const text = this.addLine();
+    if (!text) return;
+    untracked(() => { this.body = beforeSignoff(this.body, text); this.saveDraft(); });
+  });
   /** Off when the outcome that opened this email already set what happens next (ADR 0017). */
   readonly followUp = input(true);
   /** A courtesy note (thank-you): sending it doesn't move a parked lead back into active outreach. */
@@ -334,7 +342,7 @@ export class ComposerComponent implements OnInit {
       // The outreach and follow-up screens already fetched the AI draft; use it as given.
       // No follow-up date is sent, so the server's follow-up sequence schedules the next step.
       this.subject = this.preset()!.subject;
-      this.body = this.preset()!.body;
+      this.body = beforeSignoff(this.preset()!.body, this.addLine() ?? '');
       this.nextAt = '';
       return;
     }

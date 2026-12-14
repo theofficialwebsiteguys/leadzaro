@@ -9,6 +9,7 @@ import { ComposerComponent } from '../workspace/composer.component';
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { NavCountsService } from '../../../core/services/nav-counts.service';
 import { CrmService } from '../../../core/services/crm.service';
+import { beforeSignoff } from '../shared/before-signoff';
 
 type ManualKind = 'facebook' | 'instagram' | 'contact_form';
 type Channel = 'email' | ManualKind;
@@ -159,7 +160,7 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
               @if (channel() === 'email') {
                 @if (draft(); as d) {
                   @for (v of [version()]; track v) {
-                    <app-composer [ws]="one" [intro]="!followUps" [compact]="true" channel="email" [preset]="{ subject: d.subject, body: d.body }" [replyTo]="threadWith()" (sent)="sentEmail()" />
+                    <app-composer [ws]="one" [intro]="!followUps" [compact]="true" channel="email" [preset]="{ subject: d.subject, body: d.body }" [replyTo]="threadWith()" [addLine]="reviewLine()" (sent)="sentEmail()" />
                   }
                 }
               } @else {
@@ -242,6 +243,7 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
   readonly reviewBusy = signal(false);
   readonly reviewCopied = signal(false);
   readonly reviewNote = signal('');
+  readonly reviewLine = signal<string | null>(null);
   /** Follow-ups mode (V2 cadence): the businesses due a follow-up, one at a time, instead of new outreach. */
   readonly followUps = inject(ActivatedRoute).snapshot.data['mode'] === 'follow-ups';
   readonly fu = signal<FollowUpDraft | null>(null);
@@ -517,6 +519,7 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
     this.reviewUrl.set(null);
     this.reviewCopied.set(false);
     this.reviewNote.set('');
+    this.reviewLine.set(null);
   }
 
   /** A shareable one-page review of their online presence (paste the link into the message). */
@@ -528,7 +531,17 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
     this.crm.generateWebsiteAudit(id).subscribe({
       next: (res) => {
         this.reviewBusy.set(false);
-        if (res.data.shareUrl) { this.reviewUrl.set(res.data.shareUrl); this.copyText(res.data.shareUrl); }
+        if (res.data.shareUrl) {
+          const url = res.data.shareUrl;
+          this.reviewUrl.set(url);
+          // Added to every message (still editable); one click instead of copy-paste per channel.
+          const line = `I put together a short, free review of what I noticed online — no strings attached: ${url}`;
+          this.reviewLine.set(line);
+          for (const kind of Object.keys(this.manualText) as ManualKind[]) {
+            if ((this.manualText[kind] || '').trim()) this.manualText[kind] = beforeSignoff(this.manualText[kind]!, line);
+          }
+          this.reviewNote.set('Added to your message — edit or remove it there.');
+        }
         else this.reviewNote.set('A review link was already made for them; it now shows the updated review. Lost it? Make a new one from the business page.');
       },
       error: (e) => { this.reviewBusy.set(false); this.reviewNote.set(e?.error?.message || 'The review couldn’t be made — try again.'); },
