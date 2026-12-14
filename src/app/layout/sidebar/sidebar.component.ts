@@ -35,6 +35,8 @@ interface NavSection {
   items: NavItem[];
 }
 
+const MANAGE_ROUTES = ['/app/leads', '/app/team-work', '/app/dashboard', '/app/sales/reports', '/app/domains'];
+
 @Component({
   selector: 'app-sidebar',
   standalone: true,
@@ -107,8 +109,11 @@ export class SidebarComponent implements OnInit, OnDestroy {
     const mode = this.workMode.mode();
     const items = (mode && employee ? this.menus[mode] : this.general)
       .filter((item) => !item.permission || this.org.hasAnyPermission(Array.isArray(item.permission) ? item.permission : [item.permission]));
+    // Admins: the daily pages first, the rest under "Manage" (V2 plan §4).
+    const manage = mode === 'admin' && employee ? items.filter((i) => MANAGE_ROUTES.includes(i.route)) : [];
     return [
-      { title: null, items },
+      { title: null, items: items.filter((i) => !manage.includes(i)) },
+      ...(manage.length ? [{ title: 'Manage', items: manage }] : []),
       { title: null, items: [{ label: 'Settings', icon: 'settings', route: '/app/settings' }] },
     ];
   });

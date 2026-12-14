@@ -645,6 +645,24 @@ Done:
 
 Not verified: the funnel, next-steps and example buttons in a browser.
 
+### Flow and design pass (2026-12-14, after first real use)
+
+User feedback: the AI wasn't visible, the session page had too much information, and the flow wasn't smooth.
+
+- [x] **Outreach session redesigned** as one focused card:
+  - **Who:** name, type, place, links.
+  - **Why reach out:** up to 3 plain reasons.
+  - **Reach them by:** only the channels that exist.
+  - **Message:** tabs only for those channels, starting with the best one. A clear "Written by AI" badge with Shorter / Friendlier / More direct / New version. One main button per channel.
+  - Skip / Needs research / Not a fit are proper buttons under the content.
+  - Evidence and edits stay on the full lead page.
+  - The session fetches the AI draft itself and passes it to a compact composer. A copy saved in the browser can no longer hide the AI.
+- [x] **Lead page composer:** restoring unsent edits still loads the AI details (badge, evidence, other channels).
+- [x] **AI wording:** drafts are written for a busy owner, with no technical terms (viewport, SSL, PageSpeed…). Draft `VERSION` 2 rewrites the cached drafts.
+- [x] **Today (sales):** one main button in order: replies (Inbox) → follow-ups → outreach session → pick up → caught up (Find). Reply rows open the conversation in the Inbox (`?open=<id>`).
+- [x] **Inbox:** the channel status strip is replaced by a warning shown only when Gmail isn't connected. Facebook and Instagram messages are named in the thread summaries.
+- [x] **Admin sidebar:** daily pages first; All leads / Team work / Dashboard / Reports / Domains are under "Manage".
+
 ### Phase 6 — Optional (only if the data justifies it)
 - [ ] Playwright rendering · paid verification at discovery · Meta inbound sync · Gmail Pub/Sub · website previews · separate sending domain
 

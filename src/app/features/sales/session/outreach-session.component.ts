@@ -1,15 +1,15 @@
 import { Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
+import { forkJoin } from 'rxjs';
 import { SalesService, actionKey } from '../../../core/services/sales.service';
-import { ContactPoint, IntroDraft, Workspace } from '../../../core/models/sales.model';
+import { ContactPoint, DraftAdjust, Finding, IntroDraft, Workspace } from '../../../core/models/sales.model';
 import { ComposerComponent } from '../workspace/composer.component';
-import { ContactMethodsComponent } from '../workspace/contact-methods.component';
-import { OpportunitiesComponent } from '../workspace/opportunities.component';
 import { IconComponent } from '../../../shared/icon/icon.component';
 
 type ManualKind = 'facebook' | 'instagram' | 'contact_form';
-interface ManualChannel { kind: ManualKind; label: string; url: string; confidence: string; text: string }
+type Channel = 'email' | ManualKind;
+interface ManualChannel { kind: ManualKind; label: string; url: string; confirmed: boolean }
 
 const LABELS: Record<ManualKind, string> = { facebook: 'Facebook', instagram: 'Instagram', contact_form: 'Contact form' };
 const RANK: Record<string, number> = { confirmed: 3, likely: 2, possible: 1 };
@@ -18,39 +18,43 @@ const RANK: Record<string, number> = { confirmed: 3, likely: 2, possible: 1 };
 function messageUrl(kind: ManualKind, point: ContactPoint): string {
   const url = point.url || point.value;
   if (kind === 'facebook') {
-    const m = /facebook\.com\/(?!profile\.php|pages\/|people\/)([A-Za-z0-9.\-_]+)\/?(?:[?#].*)?$/i.exec(url);
+    const m = /facebook\.com\/(?!profile\.php|pages\/|people\/|pg\/)([\w.-]+)\/?(?:[?#].*)?$/i.exec(url)
+      ?? /facebook\.com\/pg\/([\w.-]+)/i.exec(url);
     return m ? `https://m.me/${m[1]}` : url;
   }
   if (kind === 'instagram') {
-    const m = /instagram\.com\/([A-Za-z0-9._]+)\/?(?:[?#].*)?$/i.exec(url);
+    const m = /instagram\.com\/([\w.]+)\/?(?:[?#].*)?$/i.exec(url);
     return m ? `https://ig.me/m/${m[1]}` : url;
   }
   return url;
 }
 
+function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
+  return points.filter((p) => p.kind === kind && p.status === 'active')
+    .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || (RANK[b.confidence] ?? 0) - (RANK[a.confidence] ?? 0))[0];
+}
+
 /**
- * Outreach session (Leadzaro V2 Phase 3, plan §4): ready businesses one at a
- * time, best first. Opening one claims it so nobody else contacts it.
- * Email sends through the composer; Facebook, Instagram and contact forms
- * are copied and opened for the person to send, then confirmed by them —
- * Leadzaro never sends those itself. Keys: S skip, X not a fit, R needs research.
+ * Outreach session (Leadzaro V2, plan §4): one ready business at a time,
+ * best first. The page shows only what's needed to reach out: who they are,
+ * why, how to reach them and an AI-written message per channel. Opening one
+ * claims it so nobody else contacts it. Email sends through Leadzaro;
+ * Facebook, Instagram and contact forms are copied and opened for the person
+ * to send, then confirmed — Leadzaro never sends those itself.
+ * Keys: S skip, X not a fit, R needs research.
  */
 @Component({
   selector: 'app-outreach-session',
   standalone: true,
-  imports: [FormsModule, RouterLink, ComposerComponent, ContactMethodsComponent, OpportunitiesComponent, IconComponent],
+  imports: [FormsModule, RouterLink, ComposerComponent, IconComponent],
   template: `
-    <div class="session">
-      <header class="top">
+    <div class="page session">
+      <header class="bar-top">
         <div>
-          <p class="eyebrow">Outreach session</p>
-          <h1>@if (ws(); as w) { {{ w.business.name }} } @else if (empty()) { Nothing ready right now } @else { Finding the next business… }</h1>
-          @if (ws(); as w) { <p class="where">{{ place(w) }}@if (w.business.website) { · <a [href]="w.business.website" target="_blank" rel="noopener">website</a> }@if (w.business.googleMapsUrl) { · <a [href]="w.business.googleMapsUrl" target="_blank" rel="noopener">map</a> }</p> }
+          <p class="eyebrow">Outreach</p>
+          <p class="progress">{{ sentCount() }} sent this session@if (remaining() !== null) { · {{ remaining() }} more ready }</p>
         </div>
-        <div class="tally">
-          <span><strong>{{ sentCount() }}</strong> sent</span>
-          @if (remaining() !== null) { <span><strong>{{ remaining() }}</strong> more ready</span> }
-        </div>
+        <a routerLink="/app/my-work" class="btn btn-ghost btn-sm">End session</a>
       </header>
 
       @if (error()) { <div class="alert alert-error">{{ error() }} <button class="btn btn-ghost btn-sm" (click)="next()">Try again</button></div> }
@@ -58,109 +62,179 @@ function messageUrl(kind: ManualKind, point: ContactPoint): string {
 
       @if (empty()) {
         <section class="card blank">
+          <h2>Nothing ready right now</h2>
           <p>Every business with a way to reach it has been contacted or is waiting on research.</p>
           <div class="row"><a routerLink="/app/search" class="btn btn-primary"><lz-icon name="search" [size]="16" /> Find more businesses</a><a routerLink="/app/my-work" class="btn btn-ghost">Back to Today</a></div>
         </section>
-      } @else if (loading() && !ws()) {
+      } @else if (!ws()) {
         <div class="loading-state"><div class="spinner"></div></div>
       }
 
       @if (ws(); as w) {
         @for (one of [w]; track one.opportunity.id) {
-          @if (reasons().length) { <p class="why"><strong>Why now:</strong> {{ reasons().join(' · ') }}</p> }
-          <div class="grid">
-            <div class="left">
-              <app-opportunities [opportunityId]="one.opportunity.id" [canEdit]="one.permissions.editBusiness" />
-              <app-contact-methods [opportunityId]="one.opportunity.id" [canEdit]="one.permissions.editBusiness" (changed)="loadPoints(one.opportunity.id)" />
-            </div>
-            <div class="right card">
-              <div class="tabs" role="tablist">
-                <button type="button" role="tab" [class.on]="tab() === 'email'" (click)="tab.set('email')">Email</button>
+          <div class="layout">
+            <!-- Who, why, how -->
+            <section class="card biz">
+              <h1>{{ one.business.name }}</h1>
+              <p class="meta">{{ place(one) }}</p>
+              <p class="links">
+                @if (one.business.website) { <a [href]="one.business.website" target="_blank" rel="noopener">Website ↗</a> }
+                @if (one.business.googleMapsUrl) { <a [href]="one.business.googleMapsUrl" target="_blank" rel="noopener">Google Maps ↗</a> }
+              </p>
+
+              <h3>Why reach out</h3>
+              @if (reasons().length) {
+                <ul class="why">
+                  @for (f of reasons(); track f.id) {
+                    <li>{{ f.label }}@if (f.confidence === 'possible' && f.status !== 'confirmed') { <span class="unsure">not confirmed</span> }</li>
+                  }
+                </ul>
+              } @else { <p class="muted">Nothing specific found yet — the message will be general.</p> }
+
+              <h3>Reach them by</h3>
+              <ul class="reach">
+                @if (emailAddress(); as e) { <li><span class="k">Email</span><span class="v">{{ e }}</span></li> }
                 @for (m of manual(); track m.kind) {
-                  <button type="button" role="tab" [class.on]="tab() === m.kind" (click)="tab.set(m.kind)">{{ m.label }}</button>
+                  <li><span class="k">{{ m.label }}</span><a class="v" [href]="m.url" target="_blank" rel="noopener">Open ↗</a>@if (!m.confirmed) { <span class="unsure">check it’s theirs</span> }</li>
+                }
+                @if (one.business.phone) { <li><span class="k">Phone</span><span class="v">{{ one.business.phone }}</span></li> }
+              </ul>
+              <a class="more" [routerLink]="['/app/leads', one.opportunity.id]">Details, evidence and edits →</a>
+            </section>
+
+            <!-- The message -->
+            <section class="card msg">
+              <div class="tabs" role="tablist" aria-label="How to reach them">
+                @for (c of channels(); track c) {
+                  <button type="button" role="tab" [class.on]="channel() === c" [attr.aria-selected]="channel() === c" (click)="channel.set(c)">{{ channelLabel(c) }}</button>
                 }
               </div>
-              <div [hidden]="tab() !== 'email'">
-                <app-composer [ws]="one" [intro]="true" channel="email" (sent)="sentEmail()" (drafted)="onDrafted($event)" (closed)="skip()" />
-              </div>
-              @for (m of manual(); track m.kind) {
-                @if (tab() === m.kind) {
-                  <div class="manual">
-                    @if (m.confidence !== 'confirmed') { <div class="alert alert-warning">This {{ m.label }} {{ m.kind === 'contact_form' ? 'form' : 'profile' }} isn’t confirmed as theirs ({{ m.confidence }}). Check it’s the right business before you send.</div> }
-                    <label class="form-label" [for]="'msg-' + m.kind">Message</label>
-                    <textarea class="form-control" rows="7" [id]="'msg-' + m.kind" [(ngModel)]="manualText[m.kind]" [placeholder]="m.text ? '' : 'Write a short message — the draft appears here once the email draft is ready.'"></textarea>
-                    <div class="row">
-                      <button type="button" class="btn btn-outline" (click)="copyOpen(m)" [disabled]="busy()">{{ copiedKind() === m.kind ? 'Copied — opening…' : 'Copy & open ' + m.label }}</button>
-                      <button type="button" class="btn btn-primary" (click)="sentManual(m)" [disabled]="busy() || opened() !== m.kind">I sent it</button>
-                    </div>
-                    <p class="form-hint">Paste and send it yourself on their page, then press “I sent it”. Leadzaro never sends these for you.</p>
+
+              @if (drafting()) {
+                <p class="ai-line"><span class="spinner spinner-sm"></span> Writing a message for {{ one.business.name }}…</p>
+              }
+              @if (draft(); as d) {
+                @if (!drafting()) {
+                  <div class="ai-line">
+                    @if (d.origin === 'ai') { <span class="ai-badge">✨ Written by AI</span><span class="muted">from what we found — read it before sending</span> }
+                    @else { <span class="muted">Standard template (AI is off or over budget)</span> }
+                    <span class="adjust">
+                      @for (a of adjustments; track a.key) { <button type="button" class="chip" (click)="redraft(a.key)">{{ a.label }}</button> }
+                      <button type="button" class="chip" (click)="redraft(null)">New version</button>
+                    </span>
+                  </div>
+                  @for (warn of d.warnings; track warn) { <div class="alert alert-warning slim">{{ warn }}</div> }
+                }
+              }
+
+              @if (channel() === 'email') {
+                @if (draft(); as d) {
+                  @for (v of [version()]; track v) {
+                    <app-composer [ws]="one" [intro]="true" [compact]="true" channel="email" [preset]="{ subject: d.subject, body: d.body }" (sent)="sentEmail()" />
+                  }
+                }
+              } @else {
+                @if (manualFor(channel()); as m) {
+                  <textarea class="form-control" rows="8" [(ngModel)]="manualText[m.kind]" [attr.aria-label]="m.label + ' message'" [placeholder]="drafting() ? '' : 'Write a short, friendly message.'"></textarea>
+                  <div class="send-row">
+                    <span class="muted">{{ opened() === m.kind ? 'Paste it on their page and send it there, then confirm.' : 'Copies the message and opens their ' + m.label + ' so you can paste and send it.' }}</span>
+                    @if (opened() === m.kind) {
+                      <button type="button" class="btn btn-ghost" (click)="copyOpen(m)">Open again</button>
+                      <button type="button" class="btn btn-primary" (click)="sentManual(m)" [disabled]="busy()">I sent it</button>
+                    } @else {
+                      <button type="button" class="btn btn-primary" (click)="copyOpen(m)" [disabled]="!(manualText[m.kind] || '').trim()">Copy &amp; open {{ m.label }}</button>
+                    }
                   </div>
                 }
               }
-            </div>
+            </section>
           </div>
-          <footer class="bar">
-            <button type="button" class="btn btn-ghost" (click)="skip()" [disabled]="busy()" title="Skip for now (S)">Skip <kbd>S</kbd></button>
-            <button type="button" class="btn btn-ghost" (click)="needsResearch()" [disabled]="busy()" title="Send back to research (R)">Needs research <kbd>R</kbd></button>
-            <button type="button" class="btn btn-ghost danger" (click)="notFit()" [disabled]="busy()" title="Not a fit (X)">Not a fit <kbd>X</kbd></button>
-            <a class="btn btn-ghost" [routerLink]="['/app/leads', one.opportunity.id]">Open full lead</a>
+
+          <footer class="actions">
+            <button type="button" class="btn btn-outline" (click)="skip()" [disabled]="busy()">Skip for now <kbd>S</kbd></button>
+            <button type="button" class="btn btn-outline" (click)="needsResearch()" [disabled]="busy()">Needs research <kbd>R</kbd></button>
+            <button type="button" class="btn btn-outline danger" (click)="notFit()" [disabled]="busy()">Not a fit <kbd>X</kbd></button>
           </footer>
         }
       }
     </div>
   `,
   styles: [`
-    .session { display: flex; flex-direction: column; gap: 14px; max-width: 1280px; }
-    .top { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; }
-    .eyebrow { margin: 0; font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); }
-    h1 { margin: 2px 0; font-size: 1.5rem; }
-    .where { margin: 0; color: var(--text-secondary); font-size: .875rem; }
-    .tally { display: flex; gap: 14px; font-size: .875rem; color: var(--text-secondary); }
-    .why { margin: 0; font-size: .875rem; color: var(--text-secondary); }
-    .grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 14px; align-items: start; @media (max-width: 960px) { grid-template-columns: 1fr; } }
-    .left { display: flex; flex-direction: column; gap: 14px; }
-    .right { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
-    .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); flex-wrap: wrap;
-      button { border: none; background: none; padding: 8px 12px; cursor: pointer; font: inherit; font-size: .875rem; color: var(--text-secondary); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .session { max-width: 1180px; display: flex; flex-direction: column; gap: 16px; }
+    .bar-top { display: flex; justify-content: space-between; align-items: center; }
+    .eyebrow { margin: 0; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--primary); }
+    .progress { margin: 2px 0 0; font-size: .85rem; color: var(--text-muted); }
+    .layout { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 16px; align-items: start;
+      @media (max-width: 960px) { grid-template-columns: 1fr; } }
+    .biz { padding: 22px 24px; display: flex; flex-direction: column;
+      h1 { margin: 0; font-size: 1.4rem; line-height: 1.25; }
+      h3 { margin: 20px 0 8px; font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-muted); } }
+    .meta { margin: 4px 0 0; color: var(--text-secondary); font-size: .9rem; }
+    .links { margin: 8px 0 0; display: flex; gap: 14px; font-size: .85rem; }
+    .why { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: .92rem; color: var(--text-primary); }
+    .unsure { margin-left: 8px; font-size: .72rem; color: var(--warning-text); background: var(--warning-bg); border-radius: 999px; padding: 1px 8px; }
+    .reach { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: .9rem;
+      li { display: flex; align-items: center; gap: 10px; } .k { width: 96px; flex: none; color: var(--text-muted); font-size: .8rem; } .v { overflow-wrap: anywhere; } }
+    .more { margin-top: 20px; font-size: .82rem; }
+    .msg { padding: 8px 24px 22px; display: flex; flex-direction: column; gap: 14px; }
+    .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border);
+      button { border: none; background: none; padding: 12px 14px; cursor: pointer; font: inherit; font-size: .9rem; color: var(--text-muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
       button.on { color: var(--text-primary); border-bottom-color: var(--primary); font-weight: 600; } }
-    .manual { display: flex; flex-direction: column; gap: 10px; }
-    .row { display: flex; gap: 8px; flex-wrap: wrap; }
-    .bar { display: flex; gap: 8px; flex-wrap: wrap; position: sticky; bottom: 0; background: var(--bg, #fff); padding: 10px 0; border-top: 1px solid var(--border); }
-    .danger { color: var(--danger, #b42318); }
-    kbd { font-size: .7rem; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; margin-left: 4px; color: var(--text-muted); }
-    .blank { padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+    .ai-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0; font-size: .82rem; }
+    .ai-badge { background: var(--primary-50); color: var(--primary-dark); font-weight: 600; border-radius: 999px; padding: 3px 10px; }
+    .adjust { margin-left: auto; display: inline-flex; gap: 6px; flex-wrap: wrap; }
+    .chip { border: 1px solid var(--border); background: var(--card); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: .78rem; cursor: pointer; color: var(--text-secondary);
+      &:hover { border-color: var(--primary-light); color: var(--primary-dark); } }
+    .slim { padding: 8px 12px; font-size: .82rem; margin: 0; }
+    .send-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; .muted { flex: 1; min-width: 200px; } }
+    .muted { color: var(--text-muted); font-size: .82rem; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    .danger { color: var(--danger); }
+    kbd { font-size: .68rem; border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; margin-left: 6px; color: var(--text-muted); background: var(--bg-2); }
+    .blank { padding: 28px; display: flex; flex-direction: column; gap: 10px; h2 { margin: 0; } p { margin: 0; color: var(--text-secondary); } }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
   `],
 })
 export class OutreachSessionComponent implements OnInit, OnDestroy {
   private readonly sales = inject(SalesService);
 
+  readonly adjustments: { key: DraftAdjust; label: string }[] = [
+    { key: 'shorter', label: 'Shorter' }, { key: 'friendlier', label: 'Friendlier' }, { key: 'more_direct', label: 'More direct' },
+  ];
+
   readonly ws = signal<Workspace | null>(null);
   readonly points = signal<ContactPoint[]>([]);
-  readonly channelDrafts = signal<IntroDraft['channels']>(null);
-  readonly reasons = signal<string[]>([]);
+  readonly findings = signal<Finding[]>([]);
+  readonly draft = signal<IntroDraft | null>(null);
+  readonly drafting = signal(false);
+  readonly version = signal(0);
   readonly remaining = signal<number | null>(null);
   readonly sentCount = signal(0);
-  readonly loading = signal(false);
   readonly busy = signal(false);
   readonly empty = signal(false);
   readonly error = signal('');
   readonly notice = signal('');
-  readonly tab = signal<'email' | ManualKind>('email');
+  readonly channel = signal<Channel>('email');
   readonly opened = signal<ManualKind | null>(null);
-  readonly copiedKind = signal<ManualKind | null>(null);
   manualText: Record<string, string> = {};
   private readonly skipped: string[] = [];
 
-  /** The best active Facebook / Instagram / contact form for this business, with its draft. */
-  readonly manual = computed<ManualChannel[]>(() => {
-    const drafts = this.channelDrafts();
-    return (['facebook', 'instagram', 'contact_form'] as ManualKind[]).flatMap((kind) => {
-      const best = this.points().filter((p) => p.kind === kind && p.status === 'active')
-        .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || (RANK[b.confidence] ?? 0) - (RANK[a.confidence] ?? 0))[0];
-      if (!best) return [];
-      return [{ kind, label: LABELS[kind], url: messageUrl(kind, best), confidence: best.confidence, text: drafts?.[kind] ?? '' }];
-    });
+  /** The top reasons in plain words: open findings, strongest first. */
+  readonly reasons = computed(() => this.findings().filter((f) => f.status !== 'dismissed').sort((a, b) => b.priority - a.priority).slice(0, 3));
+
+  readonly emailAddress = computed(() => {
+    const w = this.ws();
+    if (!w) return null;
+    return best(this.points(), 'email')?.value || w.business.email || w.contacts.find((c) => c.email && !c.doNotContact)?.email || null;
   });
+
+  readonly manual = computed<ManualChannel[]>(() => (['facebook', 'instagram', 'contact_form'] as ManualKind[]).flatMap((kind) => {
+    const p = best(this.points(), kind);
+    return p ? [{ kind, label: LABELS[kind], url: messageUrl(kind, p), confirmed: p.confidence === 'confirmed' }] : [];
+  }));
+
+  /** Only the ways they can actually be reached, email first. */
+  readonly channels = computed<Channel[]>(() => [...(this.emailAddress() ? ['email' as Channel] : []), ...this.manual().map((m) => m.kind)]);
 
   ngOnInit(): void { this.next(); }
 
@@ -181,21 +255,21 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
   }
 
   next(): void {
-    this.loading.set(true);
     this.error.set('');
     this.sales.sessionNext(this.skipped).subscribe({
       next: (res) => {
         this.remaining.set(res.remaining);
-        if (!res.opportunityId) {
-          this.reset(null);
-          this.empty.set(true);
-          this.loading.set(false);
-          return;
-        }
-        this.reasons.set(res.reasons ?? []);
+        if (!res.opportunityId) { this.reset(null); this.empty.set(true); this.busy.set(false); return; }
         const id = res.opportunityId;
-        this.sales.workspace(id).subscribe({
-          next: (w) => { this.reset(w); this.loadPoints(id); this.loading.set(false); this.busy.set(false); },
+        forkJoin({ w: this.sales.workspace(id), p: this.sales.contactPoints(id), f: this.sales.findings(id) }).subscribe({
+          next: ({ w, p, f }) => {
+            this.reset(w);
+            this.points.set(p.contactPoints);
+            this.findings.set(f.findings);
+            this.channel.set(this.channels()[0] ?? 'email');
+            this.busy.set(false);
+            this.loadDraft({});
+          },
           error: (e) => this.fail(e),
         });
       },
@@ -203,17 +277,29 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
     });
   }
 
-  /** Fills each manual channel's message from the fresh draft, unless the person already wrote one. */
-  onDrafted(channels: IntroDraft['channels']): void {
-    this.channelDrafts.set(channels);
-    for (const kind of ['facebook', 'instagram', 'contact_form'] as ManualKind[]) {
-      if (channels?.[kind] && !this.manualText[kind]?.trim()) this.manualText[kind] = channels[kind];
-    }
+  /** The AI message for every channel at once (saved on the server, so reopening is instant). */
+  loadDraft(opts: { regenerate?: boolean; adjust?: DraftAdjust | null }): void {
+    const w = this.ws();
+    if (!w) return;
+    this.drafting.set(true);
+    this.sales.draftIntro(w.opportunity.id, null, opts).subscribe({
+      next: (d) => {
+        if (this.ws()?.opportunity.id !== w.opportunity.id) return;
+        this.drafting.set(false);
+        this.draft.set(d);
+        this.version.update((v) => v + 1);
+        for (const kind of ['facebook', 'instagram', 'contact_form'] as ManualKind[]) {
+          if (opts.regenerate || !this.manualText[kind]?.trim()) this.manualText[kind] = d.channels?.[kind] ?? '';
+        }
+      },
+      error: (e) => { this.drafting.set(false); this.error.set(e?.error?.message || 'The message couldn’t be written — try again or write it yourself.'); },
+    });
   }
 
-  loadPoints(id: string): void {
-    this.sales.contactPoints(id).subscribe({ next: (r) => this.points.set(r.contactPoints), error: () => undefined });
-  }
+  redraft(adjust: DraftAdjust | null): void { this.loadDraft({ regenerate: true, adjust }); }
+
+  channelLabel(c: Channel): string { return c === 'email' ? 'Email' : LABELS[c]; }
+  manualFor(c: Channel): ManualChannel | undefined { return this.manual().find((m) => m.kind === c); }
 
   place(w: Workspace): string {
     return [w.business.category, [w.business.city, w.business.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ');
@@ -247,16 +333,11 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
   }
 
   copyOpen(m: ManualChannel): void {
-    const text = this.manualText[m.kind] ?? '';
-    // Open first, inside the click, so the browser doesn't block the new tab.
+    // Open inside the click so the browser allows the new tab.
     window.open(m.url, '_blank', 'noopener');
     this.opened.set(m.kind);
-    if (text) {
-      navigator.clipboard?.writeText(text).then(
-        () => { this.copiedKind.set(m.kind); setTimeout(() => this.copiedKind.set(null), 2500); },
-        () => this.error.set('Couldn’t copy — select the message and copy it yourself.'),
-      );
-    }
+    const text = this.manualText[m.kind] ?? '';
+    if (text) navigator.clipboard?.writeText(text).catch(() => this.error.set('Couldn’t copy — select the message and copy it yourself.'));
   }
 
   sentManual(m: ManualChannel): void {
@@ -275,6 +356,7 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
   private advance(notice: string | null): void {
     this.notice.set(notice ?? '');
     if (notice) setTimeout(() => { if (this.notice() === notice) this.notice.set(''); }, 3000);
+    this.ws.set(null);
     this.next();
   }
 
@@ -282,16 +364,14 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
     this.ws.set(w);
     this.empty.set(false);
     this.points.set([]);
-    this.channelDrafts.set(null);
+    this.findings.set([]);
+    this.draft.set(null);
     this.manualText = {};
-    this.tab.set('email');
     this.opened.set(null);
-    this.copiedKind.set(null);
   }
 
   private fail(e: { error?: { message?: string } }): void {
     this.busy.set(false);
-    this.loading.set(false);
     this.error.set(e?.error?.message || 'Something went wrong.');
   }
 }

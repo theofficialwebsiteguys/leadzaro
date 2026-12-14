@@ -36,7 +36,7 @@ function price(cents: number | null, billing: string | null): string {
       @if (channel() === 'email' && ws().channels.email.testRedirect) {
         <div class="alert alert-info">Test mode: emails go to {{ ws().channels.email.testRedirect }}, not to the lead.</div>
       }
-      @if (intro()) {
+      @if (intro() && !compact()) {
         @if (ws().outreach.previousEmails.length) {
           <div class="alert alert-warning prev"><strong>This business was already emailed</strong>
             @for (p of ws().outreach.previousEmails; track $index) { <span>{{ p.at | date: 'MMM d, y' }} · {{ p.user?.name || 'Someone' }} · “{{ p.subject || '(no subject)' }}”</span> }
@@ -47,7 +47,7 @@ function price(cents: number | null, billing: string | null): string {
         @for (w of warnings(); track w) { <div class="alert alert-warning">{{ w }}</div> }
         @if (origin() === 'ai') {
           <div class="ai-bar">
-            <span class="form-hint">Written by AI from the opportunities on file. Read every line before sending.</span>
+            <span><span class="ai-badge">✨ Written by AI</span> <span class="form-hint">from what we found — read it before sending</span></span>
             <span class="ai-actions">
               <button type="button" class="link-btn" (click)="generateDraft({ adjust: 'shorter', regenerate: true })" [disabled]="drafting()">Shorter</button>
               <button type="button" class="link-btn" (click)="generateDraft({ adjust: 'friendlier', regenerate: true })" [disabled]="drafting()">Friendlier</button>
@@ -58,6 +58,12 @@ function price(cents: number | null, billing: string | null): string {
           </div>
         }
       }
+      @if (compact()) {
+        @if (recipients().length > 1) {
+          <div class="form-group"><label class="form-label" for="cm-to-c">To</label>
+            <select id="cm-to-c" class="form-select" [(ngModel)]="recipient">@for (r of recipients(); track r.value) { <option [value]="r.value">{{ r.label }}</option> }</select></div>
+        } @else if (recipient) { <p class="to-line">To <strong>{{ recipient }}</strong></p> }
+      } @else {
       <div class="row2">
         <div class="form-group">
           <label class="form-label" for="cm-template">Template</label>
@@ -77,6 +83,7 @@ function price(cents: number | null, billing: string | null): string {
           </select>
         </div>
       </div>
+      }
       @if (!recipients().length) {
         <div class="alert alert-warning">There’s no {{ channel() === 'email' ? 'email address' : 'phone number' }} for this lead yet. Add one in Details first.</div>
       }
@@ -92,7 +99,7 @@ function price(cents: number | null, billing: string | null): string {
         <textarea #bodyEl id="cm-body" class="form-control" [rows]="channel() === 'email' ? 10 : 5" [(ngModel)]="body" (ngModelChange)="saveDraft()"></textarea>
         <div class="under">
           @if (channel() === 'sms') { <span class="form-hint">{{ body.length }} / 1600 characters</span> } @else { <span></span> }
-          <span class="inserts">
+          <span class="inserts" [hidden]="compact()">
             @if (kitItems().length) {
               <select class="form-select kit" aria-label="Insert from the Sales kit" [(ngModel)]="kitChoice" (ngModelChange)="insertKit($event)">
                 <option value="">Insert from Sales kit…</option>
@@ -111,7 +118,7 @@ function price(cents: number | null, billing: string | null): string {
         </div>
       }
 
-      @if (intro() && evidence().length) {
+      @if (intro() && evidence().length && !compact()) {
         <details class="evidence" open>
           <summary>What this draft is based on</summary>
           <dl>
@@ -121,7 +128,7 @@ function price(cents: number | null, billing: string | null): string {
         </details>
       }
 
-      @if (intro() && otherChannels().length) {
+      @if (intro() && otherChannels().length && !compact()) {
         <details class="evidence">
           <summary>Also written for {{ otherChannelsLabel() }}</summary>
           @for (c of otherChannels(); track c.key) {
@@ -132,7 +139,7 @@ function price(cents: number | null, billing: string | null): string {
         </details>
       }
 
-      <details class="next">
+      <details class="next" [hidden]="compact()">
         <summary>@if (followUp()) { Schedule the follow-up ({{ nextLabel() }}) } @else { Follow-up: {{ nextAt ? nextLabel() : 'kept as already set' }} }</summary>
         <div class="row2">
           <input class="form-control" type="datetime-local" [(ngModel)]="nextAt" aria-label="Follow-up date" />
@@ -161,8 +168,8 @@ function price(cents: number | null, billing: string | null): string {
           @if (connected()) { Sends from Leadzaro {{ channel() === 'email' ? 'as ' + (ws().channels.email.from || 'your sales address') + ', replies to you' : 'from ' + (ws().channels.sms.from || 'the business number') }} }
           @else { {{ channel() === 'email' ? 'Email' : 'Texting' }} isn’t connected in Leadzaro — open it in your own app, then confirm. }
         </span>
-        <button type="button" class="btn btn-ghost" (click)="closed.emit()">Close</button>
-        @if (intro()) {
+        @if (!compact()) { <button type="button" class="btn btn-ghost" (click)="closed.emit()">Close</button> }
+        @if (intro() && !compact()) {
           <button type="button" class="btn btn-ghost" (click)="generateDraft()" [disabled]="drafting()" title="Replaces the text with a fresh draft from the facts on file">Start over</button>
           <button type="button" class="btn btn-outline" (click)="saveServerDraft()" [disabled]="savingDraft() || !body.trim()">{{ savingDraft() ? 'Saving…' : 'Save draft' }}</button>
         }
@@ -189,12 +196,14 @@ function price(cents: number | null, billing: string | null): string {
     .evidence { font-size: .8rem; summary { cursor: pointer; color: var(--text-secondary); }
       dl { display: grid; grid-template-columns: 140px 1fr; gap: 4px 10px; margin: 8px 0 4px; } dt { color: var(--text-muted); } dd { margin: 0; overflow-wrap: anywhere; } .src { color: var(--text-muted); } }
     .owner { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .ai-bar { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .ai-badge { background: var(--primary-50); color: var(--primary-dark); font-weight: 600; font-size: .8rem; border-radius: 999px; padding: 3px 10px; }
+    .ai-bar { padding: 8px 10px; border-radius: 10px; background: var(--bg); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; }
     .ai-actions { display: inline-flex; gap: 10px; flex-wrap: wrap; }
     .link-btn { border: none; background: none; padding: 0; cursor: pointer; font: inherit; font-size: .75rem; color: var(--primary-dark); &:hover { text-decoration: underline; } &:disabled { opacity: .5; } }
     .other { border-top: 1px solid var(--border); padding-top: 6px; margin-top: 6px; }
     .other-head { display: flex; justify-content: space-between; align-items: center; }
     .other-text { white-space: pre-wrap; margin: 4px 0 0; }
+    .to-line { margin: 0; font-size: .85rem; color: var(--text-secondary); }
   `],
 })
 export class ComposerComponent implements OnInit {
@@ -206,6 +215,8 @@ export class ComposerComponent implements OnInit {
   readonly category = input<string | null>(null);
   /** Introduction mode (ADR 0014): drafted from facts on file, with the evidence shown. */
   readonly intro = input(false);
+  /** V2 session: just the message and the send button; the page around it shows the AI controls and evidence. */
+  readonly compact = input(false);
   /** A message prepared elsewhere (e.g. the pricing step) to review and send. */
   readonly preset = input<{ subject: string; body: string } | null>(null);
   /** A line to start the message with, e.g. why we're reaching out (ADR 0017) — inserted after the greeting, still editable. */
@@ -319,6 +330,12 @@ export class ComposerComponent implements OnInit {
     const replyAddress = this.replyTo()?.to;
     if (replyAddress) this.recipient = this.recipients().find((r) => r.value.toLowerCase() === replyAddress.toLowerCase())?.value ?? this.recipient;
     if (!this.followUp()) this.nextAt = '';
+    if (this.intro() && this.compact() && this.preset()) {
+      // The outreach session already fetched the AI draft; use it as given.
+      this.subject = this.preset()!.subject;
+      this.body = this.preset()!.body;
+      return;
+    }
     if (this.intro()) {
       this.sales.templates({ channel: 'email' }).subscribe({ next: (list) => this.templates.set(list), error: () => undefined });
       const saved = this.ws().opportunity.emailDraft;
@@ -327,7 +344,11 @@ export class ComposerComponent implements OnInit {
         this.body = saved.body;
         if (saved.to && this.recipients().some((r) => r.value === saved.to)) this.recipient = saved.to;
         this.draftInfo.set(`Saved draft by ${saved.savedBy?.name || 'a teammate'} · ${new Date(saved.savedAt).toLocaleString()} — not sent.`);
-      } else if (!this.restoreDraft()) {
+        this.draftDetails();
+      } else if (this.restoreDraft()) {
+        this.draftInfo.set('Your unsent edits were restored. “New version” rewrites it.');
+        this.draftDetails();
+      } else {
         this.generateDraft();
       }
       return;
@@ -404,6 +425,21 @@ export class ComposerComponent implements OnInit {
         this.saveDraft();
       },
       error: (err) => { this.drafting.set(false); this.error.set(err.error?.message || 'The draft couldn’t be prepared — write it yourself or try again.'); },
+    });
+  }
+
+  /** Kept text stays as it is; the AI details (who wrote it, evidence, other channels) still load. */
+  private draftDetails(): void {
+    const contactId = this.recipients().find((r) => r.value === this.recipient)?.contactId ?? null;
+    this.sales.draftIntro(this.ws().opportunity.id, contactId, {}).subscribe({
+      next: (draft) => {
+        this.evidence.set(draft.evidence);
+        this.warnings.set(draft.warnings);
+        this.origin.set(draft.origin ?? 'template');
+        this.channelDrafts.set(draft.channels ?? null);
+        this.drafted.emit(draft.channels ?? null);
+      },
+      error: () => undefined,
     });
   }
 

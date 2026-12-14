@@ -120,6 +120,9 @@ export class OutreachPageComponent implements OnInit {
 
   ngOnInit(): void {
     this.tab.set(this.route.snapshot.queryParamMap.get('tab') === 'templates' ? 'templates' : 'conversations');
+    // Today links straight to one conversation (?open=<lead id>).
+    const open = this.route.snapshot.queryParamMap.get('open');
+    if (open) { this.autoPicked = true; this.openThread({ opportunityId: open } as Conversation); }
     this.loadConversations();
     this.loadTemplates();
     this.sales.channels().subscribe({ next: (c) => this.channels.set(c), error: () => undefined });
@@ -239,7 +242,7 @@ export class OutreachPageComponent implements OnInit {
   }
 
   channelSummary(c: Conversation): string {
-    const names: Record<string, string> = { email: 'email', call: 'call', sms: 'text', in_person: 'visit', other: 'other' };
+    const names: Record<string, string> = { email: 'email', call: 'call', sms: 'text', in_person: 'visit', facebook: 'Facebook message', instagram: 'Instagram message', message: 'message', other: 'other' };
     return Object.entries(c.channels).map(([k, n]) => `${n} ${names[k] ?? k}${n === 1 ? '' : 's'}`).join(' · ');
   }
 

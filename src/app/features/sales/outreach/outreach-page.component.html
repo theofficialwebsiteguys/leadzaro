@@ -2,18 +2,15 @@
   <header class="page-header">
     <div>
       <h1>Inbox</h1>
-      <p>Every business you’re talking to, sorted by what needs you. Email replies arrive here on their own; click one to see the whole thread.</p>
+      <p>Replies arrive here on their own. Open one to see the thread and a suggested reply.</p>
     </div>
     <button type="button" class="btn btn-outline btn-sm" (click)="checkReplies()" [disabled]="syncing()">{{ syncing() ? 'Checking…' : 'Check for replies' }}</button>
   </header>
 
   @if (channels(); as ch) {
-    <div class="channels" aria-label="Channel status">
-      <span class="channel" [class.on]="ch.email.connected"><lz-icon name="mail" [size]="14" /> Email {{ ch.email.connected ? 'sends from Leadzaro' : 'not connected — opens your email app' }}</span>
-      <span class="channel" [class.on]="ch.sms.connected"><lz-icon name="message" [size]="14" /> Texts {{ ch.sms.connected ? 'send from Leadzaro' : 'not connected — opens your phone' }}</span>
-      <span class="channel" [class.on]="ch.call.connected"><lz-icon name="phone" [size]="14" /> Calls {{ ch.call.connected ? 'ring through Leadzaro' : ch.call.needsYourPhone ? 'need your phone number (Settings)' : 'use your phone' }}</span>
-      <a routerLink="/app/settings/integrations" class="text-sm">Channel settings</a>
-    </div>
+    @if (!ch.email.connected) {
+      <div class="alert alert-warning">Your Gmail isn’t connected, so replies can’t show up here. <a routerLink="/app/settings/integrations">Connect Gmail</a></div>
+    }
   }
 
   <nav class="line-tabs" role="tablist">

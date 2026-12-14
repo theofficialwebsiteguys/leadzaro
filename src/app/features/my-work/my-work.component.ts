@@ -65,19 +65,30 @@ interface QualifySession { label: string; items: { id: string; name: string }[];
         <section class="card hero">
           @switch (mode()) {
             @case ('sales') {
+              @let c = d.sales?.continueWith;
               <p class="eyebrow">Next up</p>
-              @if (d.sales?.continueWith; as c) {
+              @if (replyCount()) {
+                <h1>{{ replyCount() }} {{ replyCount() === 1 ? 'business replied' : 'businesses replied' }}</h1>
+                <p>Answer them first — each one has a suggested reply ready in the Inbox.</p>
+                <div class="hero-actions"><a routerLink="/app/outreach" class="btn btn-primary btn-xl"><lz-icon name="play" [size]="18" /> Reply now</a></div>
+              } @else if (followUps().length) {
+                <h1>{{ followUps().length }} follow-up{{ followUps().length === 1 ? '' : 's' }} due</h1>
+                <p>Overdue first, then today’s — one at a time.</p>
+                <div class="hero-actions"><button class="btn btn-primary btn-xl" (click)="startFollowUps()"><lz-icon name="play" [size]="18" /> Start follow-ups</button></div>
+              } @else if (sessionReady()) {
+                <h1>{{ sessionReady() }}{{ sessionCapped() ? '+' : '' }} business{{ sessionReady() === 1 ? '' : 'es' }} ready to contact</h1>
+                <p>One at a time, best first. Leadzaro writes the message — read it, send it, next.</p>
+                <div class="hero-actions"><a routerLink="/app/session" class="btn btn-primary btn-xl"><lz-icon name="play" [size]="18" /> Start outreach</a></div>
+              } @else if (c) {
                 <h1>Pick up {{ c.businessName }}</h1>
                 <p>You were working on it {{ when(c.at) }}.@if (c.nextActionAt) { Next: {{ nextLabel(c.nextActionType) }} {{ when(c.nextActionAt) }}. }</p>
-                <div class="hero-actions">
-                  <a class="btn btn-primary btn-xl" [routerLink]="['/app/work', c.opportunityId]"><lz-icon name="play" [size]="18" /> Continue</a>
-                  @if (queue().length) { <button class="btn btn-ghost" (click)="workNext()">or start the main track ({{ queue().length }})</button> }
-                </div>
+                <div class="hero-actions"><a class="btn btn-primary btn-xl" [routerLink]="['/app/work', c.opportunityId]"><lz-icon name="play" [size]="18" /> Continue</a></div>
               } @else {
-                <h1>@if (queue().length) { {{ queue().length }} lead{{ queue().length === 1 ? '' : 's' }} to work } @else { You’re all caught up }</h1>
-                <p>@if (queue().length) { Replies first, then overdue and today’s follow-ups, then new leads — one at a time, with the next step laid out. } @else { No replies, follow-ups or new leads are waiting. }</p>
-                @if (queue().length) { <div class="hero-actions"><button class="btn btn-primary btn-xl" (click)="workNext()"><lz-icon name="play" [size]="18" /> Start working</button></div> }
+                <h1>You’re all caught up</h1>
+                <p>No replies or follow-ups are waiting, and nobody new is ready to contact.</p>
+                <div class="hero-actions"><a routerLink="/app/search" class="btn btn-outline">Find more businesses</a></div>
               }
+              @if (c && (replyCount() || followUps().length || sessionReady())) { <p class="stat">Or <a [routerLink]="['/app/work', c.opportunityId]">pick up {{ c.businessName }}</a> where you left off.</p> }
             }
             @case ('qualifier') {
               @let dr = d.qualifier?.drafts?.[0];
@@ -113,12 +124,11 @@ interface QualifySession { label: string; items: { id: string; name: string }[];
         </section>
 
         <!-- V2: new outreach, one business at a time -->
-        @if ((mode() === 'sales' || mode() === 'admin') && sessionReady() !== null) {
+        @if ((mode() === 'admin' || (mode() === 'sales' && (replyCount() || followUps().length))) && sessionReady()) {
           <section class="card session-card">
-            <div><strong>Outreach session</strong>
-              <span class="form-hint">@if (sessionReady()) { {{ sessionReady() }}{{ sessionCapped() ? '+' : '' }} business{{ sessionReady() === 1 ? '' : 'es' }} ready to contact, best first. } @else { Nobody new is ready to contact — find more businesses first. }</span></div>
-            @if (sessionReady()) { <a routerLink="/app/session" class="btn btn-primary"><lz-icon name="play" [size]="14" /> Start</a> }
-            @else { <a routerLink="/app/search" class="btn btn-outline">Find businesses</a> }
+            <div><strong>{{ mode() === 'sales' ? 'Then: new outreach' : 'Outreach session' }}</strong>
+              <span class="form-hint">{{ sessionReady() }}{{ sessionCapped() ? '+' : '' }} business{{ sessionReady() === 1 ? '' : 'es' }} ready to contact, best first.</span></div>
+            <a routerLink="/app/session" class="btn btn-outline"><lz-icon name="play" [size]="14" /> Start outreach</a>
           </section>
         }
 
@@ -189,7 +199,7 @@ interface QualifySession { label: string; items: { id: string; name: string }[];
     .hero-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
     .eyebrow { margin: 0; font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--primary); font-weight: 700; }
     .stat { font-size: .82rem; }
-    .session-card { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; flex-wrap: wrap;
+    .session-card { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; flex-wrap: wrap;
       div { display: flex; flex-direction: column; gap: 2px; } }
     .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 6px; }
     .qchip { --c: var(--primary); display: inline-flex; align-items: baseline; gap: 6px; border: 1px solid var(--border); border-bottom: 3px solid var(--c); background: var(--card); border-radius: 10px; padding: 8px 12px; cursor: pointer; color: var(--text-secondary);
@@ -289,6 +299,9 @@ export class MyWorkComponent implements OnInit {
     });
   }
 
+  readonly replyCount = computed(() => this.queue().filter((q) => q.reason === 'reply').length);
+  readonly followUps = computed(() => this.queue().filter((q) => ['overdue', 'due_today', 'payment'].includes(q.reason)));
+
   /** V2: businesses ready for an outreach session (null when not shown). */
   readonly sessionReady = signal<number | null>(null);
   readonly sessionCapped = signal(false);
@@ -353,11 +366,11 @@ export class MyWorkComponent implements OnInit {
     const closing = s.closing.filter((c) => c.closingStatus !== 'submitted');
     return [
       { key: 'new', label: 'New from qualifiers', hint: 'Qualified and assigned to you — accept, then make first contact.', tone: 'primary', rows: s.newlyAssigned.map((c) => this.salesRow(c, c.pendingAcceptance ? 'Accept & start' : 'Start', { status: c.pendingAcceptance ? 'New — not accepted yet' : 'Accepted', detail: c.qualifiedBy ? `Qualified by ${c.qualifiedBy.name}${c.reason ? `: ${c.reason}` : ''}` : (c.reason ?? null), tone: 'success' })), empty: 'Nothing new from qualifiers.', work: true },
-      { key: 'replies', label: 'Replies', hint: 'They answered — reply first.', tone: 'danger', rows: byReason('reply').map((q) => this.salesRow(q, 'Reply', { tone: 'danger' })), empty: 'No one is waiting on a reply from you.', work: true },
+      { key: 'replies', label: 'Replies', hint: 'They answered — reply first.', tone: 'danger', rows: byReason('reply').map((q) => this.salesRow(q, 'Reply', { tone: 'danger', link: ['/app/outreach'], query: { open: q.opportunityId } })), empty: 'No one is waiting on a reply from you.' },
       { key: 'overdue', label: 'Overdue', hint: 'Follow-ups whose date has passed, oldest first.', tone: 'warning', rows: byReason('overdue').map((q) => this.salesRow(q, 'Follow up', { tone: 'warning' })), empty: 'No overdue follow-ups.', work: true },
       { key: 'today', label: 'Due today', hint: 'Today’s follow-ups, including parked leads whose date has come.', rows: byReason('due_today').map((q) => this.salesRow(q, 'Follow up')), empty: 'Nothing else is due today.', work: true },
       { key: 'waiting', label: 'Awaiting their reply', hint: 'You reached out and the next step is later — underway, nothing to do yet.', tone: 'muted', rows: s.awaitingReply.map((c) => this.salesRow(c, 'Open')), empty: 'No conversations waiting on them.' },
-      { key: 'new_leads', label: 'Not contacted', hint: 'Leads you own that nobody has contacted yet.', rows: byReason('new_lead').map((q) => this.salesRow(q, 'Reach out')), empty: 'Every lead you own has been contacted.', work: true },
+      { key: 'new_leads', label: 'Not contacted', hint: 'Leads you own that nobody has contacted yet. The outreach session works through the ones with a way to reach them.', rows: byReason('new_lead').map((q) => this.salesRow(q, 'Reach out')), empty: 'Every lead you own has been contacted.', work: true },
       { key: 'payments', label: 'Payments', hint: 'Payment links to send or follow up on.', tone: 'success', rows: byReason('payment').map((q) => this.salesRow(q, 'Open')), empty: 'No payment links need you.', work: true },
       { key: 'meetings', label: 'Meetings', hint: 'Booked meetings — record how they went.', rows: s.meetings.map((c) => this.salesRow(c, 'Open', { next: c.at ? `Meeting ${relativeDay(c.at)}${c.method ? ` · ${c.method}` : ''}` : null })), empty: 'No meetings booked.' },
       { key: 'closing', label: 'Closing', hint: 'Paid or sent back — submit for approval.', tone: 'success', rows: closing.map((c) => this.salesRow(c, c.closingStatus === 'returned' ? 'Fix & resubmit' : 'Submit', { status: c.closingStatus === 'returned' ? 'Sent back' : 'Payment received', detail: c.reviewNote ?? null })), empty: 'Nothing to close right now.' },
@@ -477,9 +490,8 @@ export class MyWorkComponent implements OnInit {
     }));
   }
 
-  workNext(): void {
-    const items = this.queue();
-    const first = this.workQueueService.start(items, { reasons: ALL_REASONS, stage: '' });
+  startFollowUps(): void {
+    const first = this.workQueueService.start(this.followUps(), { reasons: ['overdue', 'due_today', 'payment'], stage: '' });
     if (first) this.router.navigate(['/app/work', first.opportunityId], { queryParams: { queue: 1 } });
   }
 

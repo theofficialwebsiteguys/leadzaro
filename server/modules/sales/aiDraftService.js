@@ -26,7 +26,7 @@ const { invalid } = require('./salesCommon');
  * When AI is off, over budget or fails, the standard template is used.
  */
 
-const VERSION = 1;
+const VERSION = 2;
 const ADJUST = {
   shorter: 'Make every message noticeably shorter.',
   friendlier: 'Make the tone warmer and more casual.',
@@ -48,6 +48,7 @@ Write:
 Rules:
 - Every statement about their business must come from the findings or business facts given. Keep each finding's hedge: "couldn't find online booking on your site", never "you don't have online booking". Don't mention a finding whose confidence is "possible" as a fact; you may ask about it.
 - Never criticise. Observe, then ask.
+- Write for a busy owner, not a web developer: plain everyday words. Never use technical terms such as viewport, SSL, HTTPS, meta tags, PageSpeed, CMS, mobile-responsive or load time in seconds. Say "your site is hard to read on a phone", "online ordering", "a way for customers to message you".
 - Write as the sender, in the first person: "on the pages I looked at", never "the pages we checked".
 - In the email, never say you couldn't find an email address for them (you are emailing them). Use that finding only for the contact form point, or leave it out.
 - Mention a price only if it appears in the services list, written exactly as given. Otherwise don't mention prices.
