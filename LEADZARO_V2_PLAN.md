@@ -561,11 +561,33 @@ Not verified:
 The `lead-search.component.scss` budget warning (39 bytes) comes from a file unchanged since before V2.
 
 ### Phase 3 — Simplified app
-- [ ] `outreachState` lifecycle, updated by events (legacy fields mapped)
-- [ ] Navigation: Today / Find / Outreach / Inbox / Clients + admin menu + ⌘K
-- [ ] Business drawer; old routes redirect
-- [ ] Outreach session mode
-- [ ] Today replaces My Work; Review queue replaces the 5-step qualify flow
+- [x] Outreach session mode (`/app/session`, API `/api/v1/sales/session*`, `outreach.create`):
+  - ready businesses one at a time, best first by `outreachPriority`
+  - a 20-minute claim (`Opportunities.claimedByUserId` / `claimedUntil`), released on skip or when leaving
+  - email through the composer (AI draft)
+  - Facebook / Instagram / contact form: copy & open (`m.me`, `ig.me` links), then "I sent it" records the outcome with that channel
+  - Skip (S), Not a fit (X), Needs research (R)
+- [x] Navigation: Today / Find / Outreach / Inbox (+ Leads, Clients, admin pages) per role; "My Work" renamed Today everywhere it shows
+- [x] Today: "Outreach session — N ready · Start" card for sales and admin
+- [ ] *Deferred (lean scope, 2026-12-14):* stored `outreachState` field. The derived `lifecycleOf()` plus the session's own rules (no outbound activity yet, has a reachable contact point) cover it for now. Revisit with Phase 4, when replies change the state.
+- [ ] *Deferred:* Business drawer and ⌘K search. The existing lead page (`/app/leads/:id`) is the business view, linked from the session.
+- [ ] *Deferred:* Review queue replacing the 5-step qualify flow. The qualify flow still works; research is automatic now, so the session only needs a confirmed contact point.
+
+**Phase 3 completion note (2026-12-14, lean).**
+
+Done:
+- Migration `20261214120001-outreach-session-claims`, applied to the dev DB.
+- `ng build` passes once (only the old scss budget warning).
+- Smoke run on the dev DB:
+  - 5 ready businesses ranked, with their reasons
+  - the top one claimed
+  - skip moves to the next and releases the first
+
+Not verified: the session screen in a browser, and Facebook/Instagram deep links on real profiles.
+
+Note: the session only offers businesses assigned to the user or to nobody. On the dev data every lead is assigned, so each person sees only their own.
+
+Added channels: `facebook`, `instagram`, `contact_form` (pipeline `CHANNELS`, outcome type map).
 
 ### Phase 4 — Inbox & follow-ups
 - [ ] Gmail `gmail.readonly` re-consent; history polling sync; thread matching; bounces

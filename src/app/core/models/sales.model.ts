@@ -767,3 +767,11 @@ export const DISCOVERY_TONES: Record<DiscoveryStatus, string> = {
 export function facebookSearchUrl(name: string, place?: string | null): string {
   return 'https://www.facebook.com/search/pages/?q=' + encodeURIComponent([name, place].filter(Boolean).join(' '));
 }
+
+/** The next business in an outreach session (V2 Phase 3), claimed for the caller. */
+export interface SessionNext {
+  opportunityId: string | null;
+  score?: number;
+  reasons?: string[];
+  remaining: number;
+}

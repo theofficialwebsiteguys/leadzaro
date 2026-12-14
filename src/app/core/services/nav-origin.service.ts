@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 
 export type OriginKey = 'my-work' | 'leads' | 'conversations';
 
-const LABELS: Record<OriginKey, string> = { 'my-work': 'My Work', leads: 'Leads', conversations: 'Conversations' };
+const LABELS: Record<OriginKey, string> = { 'my-work': 'Today', leads: 'Leads', conversations: 'Inbox' };
 const DEFAULT_URL: Record<OriginKey, string> = { 'my-work': '/app/my-work', leads: '/app/leads', conversations: '/app/outreach' };
 
 /**

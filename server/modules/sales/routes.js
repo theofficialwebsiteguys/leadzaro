@@ -39,6 +39,7 @@ const findings = require('../research/findingsService');
 const analysis = require('../research/analysisService');
 const brands = require('../brands/brandService');
 const aiDraft = require('./aiDraftService');
+const session = require('./sessionService');
 
 /**
  * Sales workflow API (ADR 0011), mounted at /api/v1/sales. Every route
@@ -124,6 +125,13 @@ router.put('/leads/:id/do-not-contact', update, handle((ctx, req) => workspace.s
 router.post('/leads/:id/outcomes', requirePermission('outreach.create'), handle((ctx, req) => workspace.logOutcome(ctx, req.params.id, req.body || {})));
 router.post('/leads/:id/replies', requirePermission('outreach.create'), handle((ctx, req) => workspace.logReply(ctx, req.params.id, req.body || {})));
 router.post('/leads/:id/reply-handled', requirePermission('outreach.create'), handle((ctx, req) => workspace.markReplyHandled(ctx, req.params.id)));
+
+// Outreach session (V2 Phase 3): the next ready business, claimed for me.
+const sessionAccess = requirePermission('outreach.create');
+router.get('/session', sessionAccess, handle((ctx) => session.status(ctx)));
+router.post('/session/next', sessionAccess, handle((ctx, req) => session.next(ctx, req.body || {})));
+router.post('/session/:id/release', sessionAccess, handle((ctx, req) => session.release(ctx, req.params.id)));
+router.post('/session/:id/needs-research', sessionAccess, handle((ctx, req) => session.needsResearch(ctx, req.params.id, req.body || {})));
 router.post('/leads/:id/assign', requirePermission('leads.save'), read, handle((ctx, req) => workspace.assign(ctx, req.params.id, req.body?.userId)));
 router.post('/leads/:id/archive', requireAnyPermission(['leads.archive', 'crm.manage_pipeline']), handle(async (ctx, req) => {
   await opportunityService.archive(req.params.id, ctx.agencyId);

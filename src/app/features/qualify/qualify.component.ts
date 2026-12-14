@@ -38,7 +38,7 @@ const SOURCES: { key: SourceKey; label: string; hint: string }[] = [
   template: `
     <div class="page qualify">
       <nav class="crumbs" aria-label="Breadcrumb">
-        <a routerLink="/app/my-work">My Work</a><span aria-hidden="true">›</span>
+        <a routerLink="/app/my-work">Today</a><span aria-hidden="true">›</span>
         <a routerLink="/app/qualify">Qualifying</a><span aria-hidden="true">›</span>
         <span>{{ isNew() ? 'Add a business' : (resumeData()?.start?.name || qq()?.business?.name || 'Research') }}</span>
       </nav>
@@ -56,7 +56,7 @@ const SOURCES: { key: SourceKey; label: string; hint: string }[] = [
             <app-qualify-flow [start]="r.start" [saved]="r.draft" [resumeKey]="k" [nextText]="nextDraftKey() ? 'Next saved research' : 'Find more businesses'" (next)="nextResearch()" (skip)="router.navigate(['/app/my-work'])" />
           }
         } @else if (error()) {
-          <div class="alert alert-error">{{ error() }} <a routerLink="/app/my-work">Back to My Work</a></div>
+          <div class="alert alert-error">{{ error() }} <a routerLink="/app/my-work">Back to Today</a></div>
         } @else {
           <div class="loading-state"><div class="spinner"></div><span>Loading your research…</span></div>
         }
@@ -107,7 +107,7 @@ const SOURCES: { key: SourceKey; label: string; hint: string }[] = [
             <lz-icon name="check-circle" [size]="28" />
             <div><h2>{{ d }}</h2><p class="sub">Your work is recorded with today’s date. Ready for the next one?</p></div>
             <div class="actions">
-              <a routerLink="/app/my-work" class="btn btn-ghost">Back to My Work</a>
+              <a routerLink="/app/my-work" class="btn btn-ghost">Back to Today</a>
               <a routerLink="/app/qualify/new" class="btn btn-outline">Add a business by hand</a>
               <a routerLink="/app/qualify" class="btn btn-primary">Qualify next business</a>
             </div>

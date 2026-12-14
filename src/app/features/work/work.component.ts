@@ -109,7 +109,7 @@ function dates(days: number[]): { label: string; value: string }[] {
                   <h2>{{ message }}</h2>
                   <div class="actions center">
                     @if (inQueue()) { <button class="btn btn-primary btn-lg" (click)="nextLead()">Next lead →</button> }
-                    @else { <a routerLink="/app/my-work" class="btn btn-primary btn-lg">Back to My Work</a> }
+                    @else { <a routerLink="/app/my-work" class="btn btn-primary btn-lg">Back to Today</a> }
                     <button class="btn btn-ghost" (click)="saved.set(null)">Stay on this lead</button>
                   </div>
                 </div>

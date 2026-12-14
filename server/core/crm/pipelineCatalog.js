@@ -132,7 +132,7 @@ function lifecycleOf(opportunity, { isClient = false } = {}) {
   return 'ready';
 }
 
-const CHANNELS = ['email', 'sms', 'call', 'in_person', 'linkedin', 'message', 'other'];
+const CHANNELS = ['email', 'sms', 'call', 'in_person', 'linkedin', 'message', 'facebook', 'instagram', 'contact_form', 'other'];
 const NEXT_ACTION_TYPES = ['call', 'email', 'text', 'follow_up', 'meeting', 'send_offer', 'payment_follow_up', 'handoff', 'other'];
 
 /**

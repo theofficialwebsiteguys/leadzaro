@@ -29,7 +29,7 @@ const CHECKS = [
   imports: [FormsModule, RouterLink, DatePipe, MoneyPipe],
   template: `
     <div class="page onboarding">
-      <a routerLink="/app/my-work" class="back-link">← My Work</a>
+      <a routerLink="/app/my-work" class="back-link">← Today</a>
       @let o = ob();
       @if (loading() && !o) {
         <div class="loading-state"><div class="spinner"></div><span>Loading onboarding…</span></div>

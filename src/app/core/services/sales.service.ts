@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import {
   BillingSummary, Brand, CatalogProduct, Channels, DraftAdjust, FindingsResponse, ContactPoint, ContactResearch, PastedItem, ResearchRunSummary, SavedSearch, Conversation, ConversationCounts, EmailDraft, IntroDraft, Handoff, HandoffData, LeadList, LeadNote, MessageTemplate, PaymentRequest,
-  Qualification, QueueItem, RenderedMessage, SalesPayment, SalesReport, StripeClientMatches, StripeCustomer, StripeCustomerLink, StripeStatus, TodayData, UserRef, Workspace,
+  Qualification, QueueItem, RenderedMessage, SalesPayment, SessionNext, SalesReport, StripeClientMatches, StripeCustomer, StripeCustomerLink, StripeStatus, TodayData, UserRef, Workspace,
 } from '../models/sales.model';
 
 type Data<T> = Observable<T>;
@@ -68,6 +68,11 @@ export class SalesService {
   changeStage(id: string, body: { stage: string; lostReason?: string; closeReasonCode?: string; revisitAt?: string; revisitNote?: string }) { return this.send<Workspace>('put', `/leads/${id}/stage`, body); }
   setDoNotContact(id: string, doNotContact: boolean, reason?: string) { return this.send<Workspace>('put', `/leads/${id}/do-not-contact`, { doNotContact, reason }); }
   logOutcome(id: string, body: unknown) { return this.send<Workspace>('post', `/leads/${id}/outcomes`, body); }
+  // Outreach session (V2 Phase 3)
+  sessionStatus() { return this.get<{ ready: number; capped: boolean }>('/session'); }
+  sessionNext(skip: string[] = []) { return this.send<SessionNext>('post', '/session/next', { skip }); }
+  sessionRelease(id: string) { return this.send<{ released: boolean }>('post', `/session/${id}/release`); }
+  sessionNeedsResearch(id: string, note?: string) { return this.send<{ ok: boolean }>('post', `/session/${id}/needs-research`, { note }); }
   logReply(id: string, body: unknown) { return this.send<Workspace>('post', `/leads/${id}/replies`, body); }
   replyHandled(id: string) { return this.send<Workspace>('post', `/leads/${id}/reply-handled`); }
   assign(id: string, userId: string) { return this.send<Workspace>('post', `/leads/${id}/assign`, { userId }); }

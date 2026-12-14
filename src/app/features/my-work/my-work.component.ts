@@ -112,6 +112,16 @@ interface QualifySession { label: string; items: { id: string; name: string }[];
           }
         </section>
 
+        <!-- V2: new outreach, one business at a time -->
+        @if ((mode() === 'sales' || mode() === 'admin') && sessionReady() !== null) {
+          <section class="card session-card">
+            <div><strong>Outreach session</strong>
+              <span class="form-hint">@if (sessionReady()) { {{ sessionReady() }}{{ sessionCapped() ? '+' : '' }} business{{ sessionReady() === 1 ? '' : 'es' }} ready to contact, best first. } @else { Nobody new is ready to contact — find more businesses first. }</span></div>
+            @if (sessionReady()) { <a routerLink="/app/session" class="btn btn-primary"><lz-icon name="play" [size]="14" /> Start</a> }
+            @else { <a routerLink="/app/search" class="btn btn-outline">Find businesses</a> }
+          </section>
+        }
+
         <!-- Counts that open their queue -->
         @if (queues().length) {
           <div class="chips" role="tablist" aria-label="Queues">
@@ -179,6 +189,8 @@ interface QualifySession { label: string; items: { id: string; name: string }[];
     .hero-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
     .eyebrow { margin: 0; font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--primary); font-weight: 700; }
     .stat { font-size: .82rem; }
+    .session-card { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; flex-wrap: wrap;
+      div { display: flex; flex-direction: column; gap: 2px; } }
     .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 6px; }
     .qchip { --c: var(--primary); display: inline-flex; align-items: baseline; gap: 6px; border: 1px solid var(--border); border-bottom: 3px solid var(--c); background: var(--card); border-radius: 10px; padding: 8px 12px; cursor: pointer; color: var(--text-secondary);
       &[data-tone='danger'] { --c: var(--danger); } &[data-tone='warning'] { --c: var(--warning); } &[data-tone='success'] { --c: var(--success); } &[data-tone='muted'] { --c: #94a3b8; }
@@ -269,7 +281,17 @@ export class MyWorkComponent implements OnInit {
     effect(() => {
       if (this.mode() === 'sales') this.loadQueue();
     });
+    effect(() => {
+      const mode = this.mode();
+      if ((mode === 'sales' || mode === 'admin') && this.org.hasPermission('outreach.create')) {
+        this.sales.sessionStatus().subscribe({ next: (s) => { this.sessionReady.set(s.ready); this.sessionCapped.set(s.capped); }, error: () => this.sessionReady.set(null) });
+      }
+    });
   }
+
+  /** V2: businesses ready for an outreach session (null when not shown). */
+  readonly sessionReady = signal<number | null>(null);
+  readonly sessionCapped = signal(false);
 
   ngOnInit(): void {
     this.finished.set(this.route.snapshot.queryParamMap.get('finished') === '1');
@@ -281,7 +303,7 @@ export class MyWorkComponent implements OnInit {
     this.error.set('');
     this.workflow.myWork().subscribe({
       next: (d) => this.data.set(d),
-      error: (err) => this.error.set(err.error?.message || 'My Work could not be loaded.'),
+      error: (err) => this.error.set(err.error?.message || 'Today could not be loaded.'),
     });
   }
 
@@ -477,7 +499,7 @@ export class MyWorkComponent implements OnInit {
   park(r: Row): void {
     if (!r.opportunityId) return;
     this.busy.set(true);
-    this.sales.changeStage(r.opportunityId, { stage: 'nurture', closeReasonCode: 'bad_timing', revisitAt: suggestDate(90).toISOString(), revisitNote: 'Revisit — parked from My Work' }).subscribe({
+    this.sales.changeStage(r.opportunityId, { stage: 'nurture', closeReasonCode: 'bad_timing', revisitAt: suggestDate(90).toISOString(), revisitNote: 'Revisit — parked from Today' }).subscribe({
       next: () => { this.busy.set(false); this.flash(`${r.title} is parked in nurture for three months.`); this.refresh(); },
       error: (err) => { this.busy.set(false); this.error.set(err.error?.message || 'Not parked — open the lead to change its status.'); },
     });

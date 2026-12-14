@@ -36,7 +36,7 @@ function read(): Session | null {
   template: `
     <div class="qs">
       @let s = session();
-      <nav class="crumbs" aria-label="Breadcrumb"><a routerLink="/app/my-work">My Work</a><span aria-hidden="true">›</span><span>Qualifying</span></nav>
+      <nav class="crumbs" aria-label="Breadcrumb"><a routerLink="/app/my-work">Today</a><span aria-hidden="true">›</span><span>Qualifying</span></nav>
       @if (!s) {
         <header class="head">
           <h1>Qualify businesses</h1>
@@ -89,7 +89,7 @@ function read(): Session | null {
             <li><strong>{{ counts().skipped }}</strong> skipped</li>
           </ul>
           @if (s.excluded?.length) { <p class="excluded-note">{{ s.excluded!.length }} obvious chain{{ s.excluded!.length === 1 ? ' was' : 's were' }} left out of this search.</p> }
-          <div class="row"><a routerLink="/app/my-work" class="btn btn-ghost">Back to My Work</a><button class="btn btn-primary btn-lg" (click)="endSession()">Start another search</button></div>
+          <div class="row"><a routerLink="/app/my-work" class="btn btn-ghost">Back to Today</a><button class="btn btn-primary btn-lg" (click)="endSession()">Start another search</button></div>
         </section>
       } @else {
         @let lead = current()!;

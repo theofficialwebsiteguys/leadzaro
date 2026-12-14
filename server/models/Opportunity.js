@@ -100,6 +100,9 @@ module.exports = (sequelize) => {
     // V2 (ADR 0019): the brand the outreach is from, and per-channel drafts with the hash of what they were written from.
     brandId: { type: DataTypes.UUID, allowNull: true },
     drafts: { type: DataTypes.JSONB, allowNull: false, defaultValue: {} },
+    // V2 outreach session: who has this business open right now, until when.
+    claimedByUserId: { type: DataTypes.UUID, allowNull: true },
+    claimedUntil: { type: DataTypes.DATE, allowNull: true },
     // Guided workflow (ADR 0016). Each concept is its own field: qualification
     // progress and who did it, interest, meeting, pricing, payment
     // confirmation and closing approval.

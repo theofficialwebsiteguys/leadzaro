@@ -602,7 +602,7 @@ export class QualifyFlowComponent implements OnInit, OnDestroy {
   /** "Different business" settles a weak match; a strong one needs a manager (or a review). */
   readonly canSayDifferent = computed(() => this.matches().every((m) => m.confidence === 'possible') || this.isManager());
   readonly backLink = computed(() => this.backTo()?.link ?? ['/app/my-work']);
-  readonly backLabel = computed(() => this.backTo()?.label ?? 'Back to My Work');
+  readonly backLabel = computed(() => this.backTo()?.label ?? 'Back to Today');
   readonly nextLabel = computed(() => this.nextText() ?? 'Next business');
 
   readonly missing = computed(() => {
@@ -650,7 +650,7 @@ export class QualifyFlowComponent implements OnInit, OnDestroy {
       case 'pending': return 'Saving your progress…';
       case 'failed': return 'Not saved on Leadzaro yet — it’s kept in this browser.';
       case 'blocked': return 'Kept in this browser only — a teammate has this business open.';
-      case 'saved': return `Progress saved${at ? ` at ${at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''} — resume any time from My Work. Nothing becomes a lead until you decide.`;
+      case 'saved': return `Progress saved${at ? ` at ${at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : ''} — resume any time from Today. Nothing becomes a lead until you decide.`;
       default: return 'Your progress is saved as you go. Nothing becomes a lead until you decide.';
     }
   });
@@ -1053,7 +1053,7 @@ export class QualifyFlowComponent implements OnInit, OnDestroy {
     const who = merge?.assignedTo?.name || this.assignees().find((a) => a.id === this.assignee)?.name || 'sales';
     let summary = `Qualified — assigned to ${who}`;
     if (merge) summary = merge.mode === 'update' ? `Research added to ${merge.name} — ${who} has it` : `Qualified — research added to the existing lead (${who})`;
-    if (this.separate()) summary = 'Saved for a manager to check — it’s in your My Work until they decide';
+    if (this.separate()) summary = 'Saved for a manager to check — it’s on your Today list until they decide';
     this.submit({ ...this.body(), assigneeUserId: this.assignee || null }, summary, this.separate() ? 'review' : 'qualified');
   }
 

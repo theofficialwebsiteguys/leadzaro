@@ -50,7 +50,7 @@ export const routes: Routes = [
       { path: '', redirectTo: 'my-work', pathMatch: 'full' },
       {
         path: 'my-work',
-        title: 'My Work · Leadzaro',
+        title: 'Today · Leadzaro',
         loadComponent: () => import('./features/my-work/my-work.component').then((m) => m.MyWorkComponent),
       },
       {
@@ -202,7 +202,14 @@ export const routes: Routes = [
       },
       {
         path: 'outreach',
+        title: 'Inbox · Leadzaro',
         loadComponent: () => import('./features/sales/outreach/outreach-page.component').then((m) => m.OutreachPageComponent),
+      },
+      {
+        // V2 Phase 3: ready businesses one at a time (the server enforces outreach.create).
+        path: 'session',
+        title: 'Outreach · Leadzaro',
+        loadComponent: () => import('./features/sales/session/outreach-session.component').then((m) => m.OutreachSessionComponent),
       },
       {
         // Settings (ADR 0012): one section per task, each with its own save.

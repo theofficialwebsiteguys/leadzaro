@@ -216,6 +216,8 @@ export class ComposerComponent implements OnInit {
   readonly courtesy = input(false);
   readonly sent = output<Workspace | null>();
   readonly closed = output<void>();
+  /** V2: the per-channel versions of a fresh intro draft (Facebook, Instagram, contact form). */
+  readonly drafted = output<IntroDraft['channels']>();
 
   readonly templates = signal<MessageTemplate[]>([]);
   readonly sending = signal(false);
@@ -391,6 +393,7 @@ export class ComposerComponent implements OnInit {
         this.warnings.set(draft.warnings);
         this.origin.set(draft.origin ?? 'template');
         this.channelDrafts.set(draft.channels ?? null);
+        this.drafted.emit(draft.channels ?? null);
         this.draftInfo.set('');
         this.saveDraft();
       },

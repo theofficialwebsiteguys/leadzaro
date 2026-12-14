@@ -62,28 +62,34 @@ export class SidebarComponent implements OnInit, OnDestroy {
   // under "Working as" and sees only that role's few pages. The server
   // enforces the real boundaries.
   private readonly menus: Record<WorkRole, NavItem[]> = {
+    // V2 (Phase 3): Today · Find · Outreach · Inbox · Clients, each role a subset.
     sales: [
-      { label: 'My Work', icon: 'sun', route: '/app/my-work', also: leadFromMyWork },
+      { label: 'Today', icon: 'sun', route: '/app/my-work', also: leadFromMyWork },
+      { label: 'Outreach', icon: 'play', route: '/app/session', permission: 'outreach.create' },
+      { label: 'Inbox', icon: 'outreach', route: '/app/outreach', permission: 'outreach.read', also: fromConversations },
       { label: 'My leads', icon: 'leads', route: '/app/leads', permission: 'leads.read', also: fromLeads },
-      { label: 'Conversations', icon: 'outreach', route: '/app/outreach', permission: 'outreach.read', also: fromConversations },
       { label: 'My numbers', icon: 'chart-bar', route: '/app/sales/reports', permission: 'outreach.read' },
     ],
     qualifier: [
-      { label: 'My Work', icon: 'sun', route: '/app/my-work', also: research },
+      { label: 'Today', icon: 'sun', route: '/app/my-work', also: research },
+      { label: 'Find', icon: 'search', route: '/app/search', permission: 'leads.search' },
       { label: 'Qualify businesses', icon: 'play', route: '/app/qualify', permission: 'qualification.work', exact: true },
       { label: 'Add a business', icon: 'plus', route: '/app/qualify/new', permission: 'qualification.work' },
     ],
     client_manager: [
-      { label: 'My Work', icon: 'sun', route: '/app/my-work' },
+      { label: 'Today', icon: 'sun', route: '/app/my-work' },
       { label: 'Clients', icon: 'folder', route: '/app/clients', permission: ['projects.manage', 'clients.onboard'] },
       { label: 'Domains', icon: 'globe', route: '/app/domains', permission: 'domains.view' },
     ],
     admin: [
-      { label: 'My Work', icon: 'sun', route: '/app/my-work', also: (url) => leadFromMyWork(url) || research(url) },
-      { label: 'Team work', icon: 'users', route: '/app/team-work', permission: ['team.review_work', 'sales.approve_close'] },
-      { label: 'Dashboard', icon: 'dashboard', route: '/app/dashboard', permission: 'dashboard.view' },
+      { label: 'Today', icon: 'sun', route: '/app/my-work', also: (url) => leadFromMyWork(url) || research(url) },
+      { label: 'Find', icon: 'search', route: '/app/search', permission: 'leads.search' },
+      { label: 'Outreach', icon: 'play', route: '/app/session', permission: 'outreach.create' },
+      { label: 'Inbox', icon: 'outreach', route: '/app/outreach', permission: 'outreach.read', also: fromConversations },
       { label: 'All leads', icon: 'leads', route: '/app/leads', permission: 'leads.read', also: fromLeads },
       { label: 'Clients', icon: 'folder', route: '/app/clients', permission: ['projects.manage', 'clients.onboard'] },
+      { label: 'Team work', icon: 'users', route: '/app/team-work', permission: ['team.review_work', 'sales.approve_close'] },
+      { label: 'Dashboard', icon: 'dashboard', route: '/app/dashboard', permission: 'dashboard.view' },
       { label: 'Domains', icon: 'globe', route: '/app/domains', permission: 'domains.view' },
     ],
   };

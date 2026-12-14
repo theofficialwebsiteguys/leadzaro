@@ -974,7 +974,9 @@ async function logOutcome(ctx, opportunityId, input) {
         leadId: opportunity.sourceLeadId || null,
         opportunityId: opportunity.id,
         contactId: contact?.id || null,
-        type: { email: 'email', call: 'call', in_person: 'visit', linkedin: 'linkedin', sms: 'message', message: 'message' }[channel] || 'other',
+        type: {
+          email: 'email', call: 'call', in_person: 'visit', linkedin: 'linkedin', sms: 'message', message: 'message', facebook: 'message', instagram: 'message',
+        }[channel] || 'other',
         channel,
         direction,
         origin: input.origin === 'external' ? 'external' : 'manual',
