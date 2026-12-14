@@ -6,6 +6,12 @@
     <span class="brand-name">Leadzaro</span>
   </a>
 
+  @if (org.hasPermission('leads.read')) {
+    <button type="button" class="quick-find" (click)="quickFind.open.set(true); closeMobile.emit()" title="Find any business by name, town, phone or email">
+      <lz-icon name="search" [size]="15" /><span>Find a business</span><kbd>{{ isMac ? 'âŒ˜' : 'Ctrl' }} K</kbd>
+    </button>
+  }
+
   <!-- Working as: only when the person has genuinely different kinds of work (ADR 0016, 0020) -->
   @if (modes().length > 1) {
     <div class="mode-switch" role="radiogroup" aria-label="Working on">

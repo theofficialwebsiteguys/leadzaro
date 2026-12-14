@@ -570,7 +570,8 @@ The `lead-search.component.scss` budget warning (39 bytes) comes from a file unc
 - [x] Navigation: Today / Find / Outreach / Inbox (+ Leads, Clients, admin pages) per role; "My Work" renamed Today everywhere it shows
 - [x] Today: "Outreach session — N ready · Start" card for sales and admin
 - [ ] *Deferred (lean scope, 2026-12-14):* stored `outreachState` field. The derived `lifecycleOf()` plus the session's own rules (no outbound activity yet, has a reachable contact point) cover it for now. Revisit with Phase 4, when replies change the state.
-- [ ] *Deferred:* Business drawer and ⌘K search. The existing lead page (`/app/leads/:id`) is the business view, linked from the session.
+- [x] *Done 2026-12-14:* ⌘K / Ctrl K quick find (and "Find a business" at the top of the sidebar): name, town, category, phone or email; arrow keys + Enter open the business. Uses the business list endpoint, so `leads.read` applies server-side.
+- [ ] *Deferred:* Business drawer. The existing lead page (`/app/leads/:id`) is the business view, linked from the session.
 - [ ] *Deferred:* Review queue replacing the 5-step qualify flow. The qualify flow still works; research is automatic now, so the session only needs a confirmed contact point.
 
 **Phase 3 completion note (2026-12-14, lean).**

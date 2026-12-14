@@ -1,4 +1,5 @@
 import { Component, OnDestroy, OnInit, computed, inject, output, signal } from '@angular/core';
+import { QuickFindService } from '../quick-find/quick-find.component';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { filter, map, startWith } from 'rxjs';
@@ -120,6 +121,8 @@ export class SidebarComponent implements OnInit, OnDestroy {
   notifications = inject(NotificationService);
   readonly workMode = inject(WorkModeService);
   private readonly navCounts = inject(NavCountsService);
+  readonly quickFind = inject(QuickFindService);
+  readonly isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
   private readonly router = inject(Router);
   closeMobile = output<void>();
 

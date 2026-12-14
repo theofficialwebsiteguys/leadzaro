@@ -181,3 +181,12 @@
   display: inline-flex;
   &:hover { background: var(--sidebar-hover); color: var(--text-primary); }
 }
+
+.quick-find {
+  display: flex; align-items: center; gap: 8px; width: calc(100% - 24px); margin: 0 12px 12px; padding: 7px 10px;
+  border: 1px solid var(--sidebar-border, #E5E7EB); border-radius: 8px; background: #fff; color: var(--text-secondary, #6B7280);
+  font-size: .85rem; cursor: pointer; text-align: left;
+  span { flex: 1; }
+  kbd { font-size: .7rem; }
+  &:hover { border-color: #C7CBD1; color: var(--text-primary, #111827); }
+}

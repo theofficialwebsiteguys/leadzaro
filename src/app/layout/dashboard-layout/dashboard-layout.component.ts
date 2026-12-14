@@ -1,6 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { Router, RouterOutlet } from '@angular/router';
 import { SidebarComponent } from '../sidebar/sidebar.component';
+import { QuickFindComponent } from '../quick-find/quick-find.component';
 import { IconComponent } from '../../shared/icon/icon.component';
 import { AuthService } from '../../core/services/auth.service';
 import { OrganizationContextService } from '../../core/services/organization-context.service';
@@ -8,7 +9,7 @@ import { OrganizationContextService } from '../../core/services/organization-con
 @Component({
   selector: 'app-dashboard-layout',
   standalone: true,
-  imports: [RouterOutlet, SidebarComponent, IconComponent],
+  imports: [RouterOutlet, SidebarComponent, IconComponent, QuickFindComponent],
   templateUrl: './dashboard-layout.component.html',
   styleUrl: './dashboard-layout.component.scss',
 })
