@@ -113,6 +113,20 @@ describe('Follow-up sequence', () => {
   });
 });
 
+describe('Follow-up sequence after a reply', () => {
+  test('a later date they asked for ("get back to me in March") survives your answer', async () => {
+    const id = await newLead();
+    await touch(id).expect(200);
+    await people.sales.call('post', `/leads/${id}/outcomes`, { channel: 'facebook', outcome: 'replied', note: 'Try us in March', idempotencyKey: `rl-${id}` }).expect(200);
+    // What the Gmail sync does for a "later" reply.
+    await Opportunity.update({ nextActionAt: new Date(Date.now() + 60 * DAY), nextActionNote: 'They asked to hear back around then' }, { where: { id } });
+    await touch(id).expect(200);
+    const opp = await Opportunity.findByPk(id);
+    expect(inDays(opp.nextActionAt)).toBe(60);
+    expect(opp.nextActionNote).toMatch(/hear back/);
+  });
+});
+
 describe('Follow-up drafts', () => {
   test('pick the step and channel, and switch channels on the second follow-up', async () => {
     const id = await newLead({ email: 'owner@cadence-cafe.example' });
@@ -149,7 +163,7 @@ describe('Cold-email pacing', () => {
   });
 
   const send = (id, extra = {}) => people.sales.call('post', `/leads/${id}/send`, {
-    channel: 'email', subject: `Idea ${Math.random()}`, body: `Hello there ${Math.random()}`, idempotencyKey: require('crypto').randomUUID(), ...extra,
+    channel: 'email', subject: `Idea for ${id}`, body: `Hello there, a quick idea for business ${id}.`, idempotencyKey: require('crypto').randomUUID(), ...extra,
   });
 
   test('sending without a date starts the sequence; the 24-hour limit stops the third cold email', async () => {

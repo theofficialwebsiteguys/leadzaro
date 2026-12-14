@@ -66,8 +66,11 @@ async function afterTouch(ctx, opportunity, { transaction } = {}) {
   if (!count) return null;
   const next = stepAfter(count);
   if (next) {
+    const at = new Date(Date.now() + next.gapDays * DAY);
+    // Once they've written back, a later date already set (e.g. "get back to me in March") wins over the sequence.
+    if (repliedBefore && opportunity.nextActionAt && new Date(opportunity.nextActionAt) > at) return { scheduled: 'kept', at: opportunity.nextActionAt };
     const note = repliedBefore && next.key === 'nudge' ? 'Check in — no answer to your last message yet' : next.label;
-    await opportunity.update({ nextActionAt: new Date(Date.now() + next.gapDays * DAY), nextActionType: 'follow_up', nextActionNote: note }, { transaction });
+    await opportunity.update({ nextActionAt: at, nextActionType: 'follow_up', nextActionNote: note }, { transaction });
     return { scheduled: next.key, inDays: next.gapDays };
   }
   // Four messages without an answer: park it and come back in three months.

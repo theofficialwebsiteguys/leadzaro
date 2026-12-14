@@ -679,11 +679,11 @@ User feedback: unclear where to go, too many decisions, and a heavy feel. The ch
 
 Goal: follow-ups no longer depend on someone remembering to pick a date, and sending volume stays safe for a mailbox.
 
-- [x] **Cadence** (`server/modules/sales/cadenceService.js`): intro → nudge after 4 days → try another channel after 4 more → last follow-up after 7 more → parked in nurture for 90 days ("No reply after N messages — try again"). It counts outbound touches (email, Facebook, Instagram, contact form, calls with no answer or voicemail) since their last real reply; an out-of-office doesn't count as a reply. A date the person picks wins. It stops on a reply, DNC, won or lost.
+- [x] **Cadence** (`server/modules/sales/cadenceService.js`): intro → nudge after 4 days → try another channel after 4 more → last follow-up after 7 more → parked in nurture for 90 days ("No reply after N messages — try again"). It counts outbound touches (email, Facebook, Instagram, contact form, calls with no answer or voicemail) since their last real reply; an out-of-office doesn't count as a reply. A date the person picks wins; once they have written back, a later date already set ("get back to me in March") is kept. It stops on a reply, DNC, won or lost.
 - [x] **AI follow-ups:** `POST /leads/:id/draft-follow-up` (`outreach.create`). Sonnet writes the step's message, using what was already sent; the "try another way" step suggests a channel not used yet. Email follow-ups continue the first email's Gmail thread. Same guardrails and cache as intros; template fallback when AI is off.
 - [x] **Follow-ups run one at a time** (`/app/follow-ups/run`): overdue first, then today's. Each card shows the step, the last message and when it went out; actions are Send / Skip / Snooze a week (W) / They replied / Not interested (X).
 - [x] **Sending pace:** at most `COLD_EMAIL_DAILY_LIMIT` (default 40) first-contact and follow-up emails per person in any 24 hours. The server enforces it (429 `daily_limit`); replies to people who wrote back are exempt. Reach out shows "N of 40 emails today".
-- [x] **Tests can't send email:** the jest setup forces the console email provider and blanks SMTP, Gmail OAuth and Twilio settings. `cadenceV2.test.js`: 7 tests. Full suite: 619 pass, 29 fail (the same 29 known failures).
+- [x] **Tests can't send email:** the jest setup forces the console email provider and blanks SMTP, Gmail OAuth and Twilio settings. `cadenceV2.test.js`: 8 tests. Full suite: 619 pass, 29 fail (the same 29 known failures).
 
 ### Phase 6 — Optional (only if the data justifies it)
 - [ ] Playwright rendering · paid verification at discovery · Meta inbound sync · Gmail Pub/Sub · website previews · separate sending domain
