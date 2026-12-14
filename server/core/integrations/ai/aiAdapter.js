@@ -48,7 +48,11 @@ function getClient() {
     // eslint-disable-next-line global-require
     const sdk = require('@anthropic-ai/sdk');
     const Anthropic = sdk.default || sdk;
-    client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 90000 });
+    // A user-level key (sk-ant-usr…) must name the workspace to bill; a workspace key needs nothing extra.
+    const workspace = process.env.ANTHROPIC_WORKSPACE_ID;
+    client = new Anthropic({
+      apiKey: process.env.ANTHROPIC_API_KEY, maxRetries: 2, timeout: 90000, ...(workspace ? { defaultHeaders: { 'anthropic-workspace-id': workspace } } : {}),
+    });
   }
   return client;
 }
@@ -66,8 +70,9 @@ async function send(params, model) {
     try {
       return await api.beta.messages.create({ ...params, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' });
     } catch (err) {
-      // A 400 here means the fallback option itself wasn't accepted (not billed): send the plain request.
-      if (err?.status !== 400) throw err;
+      // A 400 about the fallback option itself (not billed): send the plain request. Any other error stands.
+      const about = String(err?.error?.error?.message || err?.message || '');
+      if (err?.status !== 400 || !/fallback|beta/i.test(about)) throw err;
     }
   }
   return api.messages.create(params);
@@ -98,7 +103,11 @@ async function structured({
       output_config: { effort: EFFORT[task](), format: { type: 'json_schema', schema } },
     }, model);
   } catch (err) {
-    await ApiUsageEvent.update({ costMicros: 0, metadata: { model, error: err?.status || err?.name || 'error' } }, { where: { id: reservation.eventId } }).catch(() => {});
+    // The API's own explanation (never the key), so a failure can be diagnosed from the logs and the ledger.
+    const message = String(err?.error?.error?.message || err?.message || '').slice(0, 300);
+    // eslint-disable-next-line no-console
+    console.error(`[ai] ${label} on ${model} failed: ${err?.status || err?.name || 'error'} ${message}`);
+    await ApiUsageEvent.update({ costMicros: 0, metadata: { model, error: err?.status || err?.name || 'error', message } }, { where: { id: reservation.eventId } }).catch(() => {});
     return { ok: false, reason: 'error', status: err?.status || null };
   }
   const actual = costMicros(response.model || model, response.usage);

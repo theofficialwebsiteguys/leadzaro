@@ -239,6 +239,9 @@ function extractPage(html, pageUrl, siteDomain) {
   const body = String(html || '');
   const $ = cheerio.load(body);
   $('script:not([type="application/ld+json"]), style, noscript, svg').remove();
+  // A space at every block boundary, so "<p>9pm</p><p>Tue</p>" reads "9pm Tue", not "9pmTue".
+  $('br').replaceWith(' ');
+  $('p, div, li, td, th, tr, h1, h2, h3, h4, h5, h6, section, article, header, footer, nav, aside, address, dt, dd, blockquote, figcaption, label, button, option').append(' ');
   const text = $('body').text().replace(/\s+/g, ' ').trim();
   const reload = cheerio.load(body); // the untouched document, for links, forms and JSON-LD
   const ld = jsonLdIn(reload);

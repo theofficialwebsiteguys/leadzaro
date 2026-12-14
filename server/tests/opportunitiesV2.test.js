@@ -5,8 +5,7 @@
  * guardrails, server-side access to findings and brands, and the template
  * fallback when AI is off or fails.
  */
-delete process.env.ANTHROPIC_API_KEY;
-
+// AI is off in tests (see helpers/noPaidApis.js); the AI path below uses a stub.
 const request = require('supertest');
 const app = require('../app');
 const { sequelize, Finding, Brand } = require('../models');
@@ -72,6 +71,13 @@ describe('Draft guardrails', () => {
     expect(clean.email.body).toMatch(/no thanks/);
     const already = checkDraft(base('Hello. No worries if not.'), { catalogue });
     expect(already.email.body).toBe('Hello. No worries if not.');
+  });
+
+  test('a sign-off the model added is removed, since the signature is appended', () => {
+    const { email } = checkDraft(base('Hello,\n\nWould that help?\n\nThanks,\nJared'), { catalogue, senderNames: ['Jared Finn', 'Jared'] });
+    expect(email.body).toBe(`Hello,\n\nWould that help?\n\n${'If this isn’t for you, just reply “no thanks” and I won’t follow up.'}`);
+    const kept = checkDraft(base('Hello,\n\nThanks for reading.'), { catalogue, senderNames: ['Jared'] });
+    expect(kept.email.body.startsWith('Hello,\n\nThanks for reading.')).toBe(true);
   });
 
   test('links in direct messages and bracket placeholders are flagged', () => {

@@ -488,8 +488,13 @@ Two failures, unrelated to V2: `leadsRegression` (dashboard 403) and `guidedWork
 - [x] Deterministic site checks + PageSpeed Insights (optional key) → `Findings`
 - [x] Explainable priority (`outreachPriority` in `scoring.js`)
 - [x] Anthropic adapter; Haiku analysis; Sonnet multi-channel drafts; guardrails; template fallback
-- [~] Gate: 20-business draft review (Sonnet vs Opus). The script is ready (`node server/scripts/draftReview.js --yes`); it needs `ANTHROPIC_API_KEY`.
-- [ ] **User:** add `ANTHROPIC_API_KEY` (and optionally `PAGESPEED_API_KEY`) → run the draft review → pick the draft model
+- [x] Gate: draft review run 2026-12-12 (`tmp/draft-review/review-2026-12-12T05-04-01-051Z.md`). The dev DB only has 15 businesses with opportunities, so the review covers 15, not 20.
+  - 30 drafts, no failures, no template fallbacks, no invented prices or facts found. Both models kept hedges and flagged what to check (e.g. an existing "Order online" button, a footer crediting another agency).
+  - Cost per draft: Sonnet $0.0067, Opus $0.0138, both cached. That's about $5 vs $11 a month at ~770 contacts.
+  - Fixes from the review: the model's own sign-off is stripped, writing is first person, notes are short, "couldn't find your email" inside an email is flagged, page text keeps spaces between sections, and the prompts say never to comment on formatting.
+  - Decision: Sonnet 5.5 for drafts (the default); Opus is one `.env` line away (`AI_DRAFT_MODEL`).
+- [x] **User:** add `ANTHROPIC_API_KEY` (user key + `ANTHROPIC_WORKSPACE_ID`) and `PAGESPEED_API_KEY`. Both verified working.
+- [x] **User:** draft model: Sonnet
 - [ ] **User:** add the CannaOS brand (services, prices, voice, signature with postal address) in Settings → Brands
 
 **Phase 2 completion note (2026-12-11).** Everything is built. The gate waits on an API key.

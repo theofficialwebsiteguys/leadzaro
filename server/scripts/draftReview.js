@@ -29,18 +29,41 @@ async function main() {
   const models = String(opt('models', 'claude-sonnet-5-5,claude-opus-5-5')).split(',').map((m) => m.trim()).filter(Boolean);
 
   // eslint-disable-next-line global-require
-  const { sequelize, Organization, Opportunity, Finding, User } = require('../models');
+  const {
+    sequelize, Organization, Opportunity, Finding, User, OrganizationMembership,
+  } = require('../models');
   // eslint-disable-next-line global-require
   const aiDraft = require('../modules/sales/aiDraftService');
 
   const agency = await Organization.findOne({ where: { type: 'agency' }, order: [['createdAt', 'ASC']] });
-  const user = await User.findOne({ order: [['createdAt', 'ASC']] });
+  // The sender: --user <email>, else the agency's first administrator, else its first employee.
+  const employees = await OrganizationMembership.findAll({
+    where: { organizationId: agency.id, membershipType: 'employee', status: 'active' }, include: [{ model: User, as: 'user', attributes: ['id', 'email', 'name'] }], order: [['createdAt', 'ASC']],
+  });
+  const wanted = String(opt('user', '')).toLowerCase();
+  // eslint-disable-next-line global-require
+  const { loadActiveMemberships } = require('../core/authorization/context');
+  let sender = wanted ? employees.find((m) => m.user?.email?.toLowerCase() === wanted) : null;
+  for (const m of employees) {
+    if (sender) break;
+    // eslint-disable-next-line no-await-in-loop
+    const own = (await loadActiveMemberships(m.userId)).find((x) => x.membership.organizationId === agency.id);
+    if (own?.permissionKeys.has('workspace.manage')) sender = m;
+  }
+  sender = sender || employees[0];
+  if (!sender?.user) throw new Error('No active employee found to sign the drafts. Pass --user <email>.');
+  console.log(`Signing drafts as ${sender.user.name || sender.user.email}`);
   const ctx = {
-    agencyId: agency.id, agencyName: agency.name, userId: user.id, can: () => true, authContext: { organization: agency }, req: null,
+    agencyId: agency.id, agencyName: agency.name, userId: sender.user.id, can: () => true, authContext: { organization: agency }, req: null,
   };
   // Businesses with at least one open opportunity, strongest first.
   const rows = await Finding.findAll({
-    where: { agencyOrganizationId: agency.id, status: ['suggested', 'confirmed'] }, attributes: ['organizationId'], group: ['organizationId'], limit: limit * 3, raw: true,
+    where: { agencyOrganizationId: agency.id, status: ['suggested', 'confirmed'] },
+    attributes: ['organizationId', [sequelize.fn('MAX', sequelize.col('priority')), 'top']],
+    group: ['organizationId'],
+    order: [[sequelize.literal('top'), 'DESC']],
+    limit: limit * 3,
+    raw: true,
   });
   const opportunities = [];
   for (const r of rows) {
