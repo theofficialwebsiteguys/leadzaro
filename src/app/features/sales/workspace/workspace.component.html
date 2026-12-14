@@ -152,6 +152,7 @@
         <button role="tab" [class.active]="tab() === 'activity'" [attr.aria-selected]="tab() === 'activity'" (click)="setTab('activity')">Conversations &amp; notes <span class="count">{{ timeline().length }}</span></button>
         <button role="tab" [class.active]="tab() === 'details'" [attr.aria-selected]="tab() === 'details'" (click)="setTab('details')">Details</button>
         <button role="tab" [class.active]="tab() === 'offers'" [attr.aria-selected]="tab() === 'offers'" (click)="setTab('offers')">Offers &amp; payments @if (w.paymentRequests.length) { <span class="count">{{ w.paymentRequests.length }}</span> }</button>
+        <button role="tab" [class.active]="tab() === 'kickoff'" [attr.aria-selected]="tab() === 'kickoff'" (click)="setTab('kickoff')">Kickoff</button>
         <button role="tab" [class.active]="tab() === 'handoff'" [attr.aria-selected]="tab() === 'handoff'" (click)="setTab('handoff')">Handoff @if (w.handoff && w.handoff.status !== 'complete') { <span class="count">!</span> }</button>
         <button role="tab" [class.active]="tab() === 'files'" [attr.aria-selected]="tab() === 'files'" (click)="setTab('files')">Files</button>
       </nav>
@@ -333,6 +334,8 @@
           }
 
           @case ('offers') { <app-offers [ws]="w" (changed)="load()" (compose)="compose($event.channel, $event.category)" /> }
+
+          @case ('kickoff') { <app-kickoff-panel [opportunityId]="w.opportunity.id" /> }
 
           @case ('handoff') { <app-handoff [ws]="w" (changed)="load()" /> }
 

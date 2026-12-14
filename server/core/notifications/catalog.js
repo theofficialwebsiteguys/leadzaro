@@ -17,6 +17,9 @@ const CATEGORIES = [
     key: 'sales.payment_received', group: 'Sales', label: 'A payment arrives and the handoff needs finishing', types: ['sales.payment_received'], permission: 'leads.read', channels: ['in_app', 'email'],
   },
   {
+    key: 'kickoff.paid', group: 'Sales', label: 'A client pays through the online project kickoff', types: ['kickoff.paid'], permission: 'sales.approve_close', channels: ['in_app', 'email'],
+  },
+  {
     key: 'follow_up_due', group: 'Sales', label: 'Morning reminder when my follow-ups are due', types: ['follow_up_due'], permission: 'leads.read', channels: ['in_app'],
   },
   {

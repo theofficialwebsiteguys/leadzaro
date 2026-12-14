@@ -475,20 +475,27 @@ class MockStripeAdapter extends StripeAdapter {
   // eslint-disable-next-line class-methods-use-this
   async deactivatePaymentLink() { return true; }
 
-  async createCheckoutSession({ expiresAt, customerId }) {
+  async createCheckoutSession({ expiresAt, customerId, metadata }) {
     const id = `mock_cs_${crypto.randomUUID().slice(0, 12)}`;
-    this.sessions.set(id, { id, customer: customerId, status: 'open' });
+    this.sessions.set(id, {
+      id, customer: customerId, status: 'open', payment_status: 'unpaid', metadata: metadata || {},
+    });
     return { id, url: `https://mock.stripe.test/checkout/${id}`, expiresAt };
   }
 
+  /** Like Stripe: only an open session can be expired; a completed one stays completed. */
   async expireCheckoutSession(id) {
     const session = this.sessions.get(id);
-    if (session) session.status = 'expired';
+    if (!session || session.status !== 'open') return false;
+    session.status = 'expired';
     return true;
   }
 
-  // eslint-disable-next-line class-methods-use-this
-  async retrieveCheckoutSession(id) { return { id, status: 'open', payment_status: 'unpaid' }; }
+  // A session this process never created (e.g. after a restart) can't be paid, so it reads as expired.
+  async retrieveCheckoutSession(id) {
+    const session = this.sessions.get(id);
+    return session ? { ...session } : { id, status: 'expired', payment_status: 'unpaid', metadata: {} };
+  }
 
   // eslint-disable-next-line class-methods-use-this
   async listCheckoutSessionsForPaymentLink() { return []; }

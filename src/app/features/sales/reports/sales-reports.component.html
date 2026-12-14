@@ -10,6 +10,8 @@
     </div>
   </header>
 
+  @if (canFunnel()) { <app-outreach-funnel /> }
+
   <div class="filters">
     @if (canTeam()) {
       <div class="seg" role="group" aria-label="Whose numbers">

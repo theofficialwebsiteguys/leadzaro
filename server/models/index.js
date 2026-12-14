@@ -96,6 +96,9 @@ const DiscoveredPlace = require('./DiscoveredPlace')(sequelize);
 const Brand = require('./Brand')(sequelize);
 const Finding = require('./Finding')(sequelize);
 const SuppressionEntry = require('./SuppressionEntry')(sequelize);
+const ProjectKickoff = require('./ProjectKickoff')(sequelize);
+const ProjectKickoffAccessToken = require('./ProjectKickoffAccessToken')(sequelize);
+const ProjectKickoffAsset = require('./ProjectKickoffAsset')(sequelize);
 
 const models = {
   User,
@@ -187,6 +190,9 @@ const models = {
   Brand,
   Finding,
   SuppressionEntry,
+  ProjectKickoff,
+  ProjectKickoffAccessToken,
+  ProjectKickoffAsset,
 };
 
 // Run associations

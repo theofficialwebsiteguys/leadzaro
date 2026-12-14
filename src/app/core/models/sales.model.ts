@@ -316,6 +316,31 @@ export interface HandoffData {
   ownerName: string | null;
 }
 
+/** Online project kickoff (ADR 0018). Payment and project work are separate statuses. */
+export type KickoffWorkStatus = 'intake' | 'ready_for_review' | 'in_review' | 'in_progress';
+
+export interface KickoffAdmin {
+  siteConfigured: boolean;
+  kickoff: null | {
+    id: string;
+    submittedAt: string | null;
+    lastClientUpdateAt: string | null;
+    paymentStatus: 'not_started' | 'checkout_open' | 'processing' | 'paid' | 'failed';
+    paidAt: string | null;
+    workStatus: KickoffWorkStatus;
+    workStatusLabel: string;
+    workStatusChangedAt: string | null;
+    workStatusChangedBy: UserRef | null;
+    conversationCompleted: boolean;
+    invitation: { expiresAt: string; acceptedAt: string | null } | null;
+    outstanding: { key: string; label: string; kind: 'help' | 'later' | 'upload' }[];
+    requestedExtras: string[];
+    summary: string[];
+    assets: { id: string; kind: string; originalName: string; sizeBytes: number; uploadedAt: string; url: string | null }[];
+    clientConfirmationSentAt: string | null;
+  };
+}
+
 export interface Handoff {
   id: string;
   status: 'pending' | 'needs_info' | 'complete' | 'failed';
@@ -779,4 +804,15 @@ export interface SessionNext {
   score?: number;
   reasons?: string[];
   remaining: number;
+}
+
+/** The outreach funnel (V2 Phase 5): unique businesses, not messages. */
+export interface FunnelRow {
+  key: string; contacted: number; replied: number; interested: number; won: number;
+  replyRate: number | null; interestRate: number | null; winRate: number | null;
+}
+export interface FunnelReport {
+  days: number; since: string; total: FunnelRow; messagesSent: number;
+  channel: FunnelRow[]; industry: FunnelRow[]; brand: FunnelRow[]; person: FunnelRow[];
+  costs: { totalCents: number; byProvider: { provider: string; cents: number }[]; perContactedCents: number | null; perReplyCents: number | null; perClientCents: number | null };
 }

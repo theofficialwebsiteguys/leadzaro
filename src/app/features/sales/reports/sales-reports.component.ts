@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { SalesService } from '../../../core/services/sales.service';
 import { OrganizationContextService } from '../../../core/services/organization-context.service';
 import { CHANNEL_LABELS, Ratio, SalesReport, UserRef } from '../../../core/models/sales.model';
+import { OutreachFunnelComponent } from './outreach-funnel.component';
 import { MoneyPipe, money } from '../shared/sales-format';
 
 const ORIGIN_LABELS: Record<string, string> = { platform: 'sent from Leadzaro', manual: 'logged', external: 'outside Leadzaro' };
@@ -16,7 +17,7 @@ const ORIGIN_LABELS: Record<string, string> = { platform: 'sent from Leadzaro', 
 @Component({
   selector: 'app-sales-reports',
   standalone: true,
-  imports: [FormsModule, DatePipe, RouterLink, MoneyPipe],
+  imports: [FormsModule, DatePipe, RouterLink, MoneyPipe, OutreachFunnelComponent],
   templateUrl: './sales-reports.component.html',
   styleUrl: './sales-reports.component.scss',
 })
@@ -31,6 +32,8 @@ export class SalesReportsComponent implements OnInit {
   readonly error = signal('');
   readonly members = signal<UserRef[]>([]);
   readonly canTeam = computed(() => this.org.hasPermission('sales.view_team'));
+  /** V2 Phase 5: the team-level outreach funnel with costs. */
+  readonly canFunnel = computed(() => this.org.hasAnyPermission(['sales.view_team', 'dashboard.view']));
 
   scope: 'mine' | 'team' = 'mine';
   userId = '';

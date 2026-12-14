@@ -111,6 +111,9 @@
                       @else if (a.outcomeLabel) { <span class="m-outcome">{{ a.outcomeLabel }}</span> }
                       @if (a.body || a.note) { <p class="m-body">{{ a.body || a.note }}</p> }
                       @if (a.status === 'failed' || a.status === 'undelivered' || a.status === 'bounced') { <span class="tag tag-danger">{{ a.status === 'bounced' ? 'Bounced' : 'Not delivered' }}{{ a.errorMessage ? ': ' + a.errorMessage : '' }}</span> }
+                      @if (canTeach() && repliedAfter().has(a.id)) {
+                        <button type="button" class="link-btn" (click)="saveExample(a)" [disabled]="savedExamples().has(a.id)" title="They replied to this one: save it so new AI drafts learn from it">{{ savedExamples().has(a.id) ? 'Saved as an example' : 'Got a reply — save as an example' }}</button>
+                      }
                       @if (a.intentSummary || a.intentNextStep) { <p class="m-ai">@if (a.intentSummary) { {{ a.intentSummary }} }@if (a.intentNextStep) { <strong>Next:</strong> {{ a.intentNextStep }} }</p> }
                     </li>
                   } @else if (e.note) {
@@ -130,6 +133,16 @@
                       <button type="button" class="btn btn-primary btn-sm" (click)="suggestReply()" [disabled]="suggesting()">{{ suggesting() ? 'Writing…' : 'Suggest a reply' }}</button>
                       <button type="button" class="btn btn-ghost btn-sm" (click)="writeReply()">Write my own</button>
                     </div>
+                  }
+                  @if (canInvite() && !nextSteps()) {
+                    <button type="button" class="btn btn-ghost btn-sm next-steps-btn" (click)="createNextSteps()" [disabled]="nextStepsBusy()" title="A personal link where they send their details and materials and pay the first month">{{ nextStepsBusy() ? 'Creating…' : 'Ready to start? Create a next-steps link' }}</button>
+                  }
+                  @if (nextSteps(); as ns) {
+                    <div class="next-steps">
+                      <input class="form-control" [value]="ns.url" readonly aria-label="Next-steps link" (focus)="$any($event.target).select()" />
+                      <button type="button" class="btn btn-outline btn-sm" (click)="copyNextSteps(ns.url)">{{ nextStepsCopied() ? 'Copied' : 'Copy' }}</button>
+                    </div>
+                    <p class="form-hint">Paste it into your reply. It pre-fills their details, takes their materials and the first month’s payment, works once and expires {{ ns.expiresAt | date: 'MMM d' }}. It isn’t shown again.</p>
                   }
                 </section>
               }

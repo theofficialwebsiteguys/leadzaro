@@ -81,6 +81,14 @@ function checkProductionHardening(errors, warnings) {
   if (IS_PRODUCTION && process.env.SESSION_COOKIE_SECURE === 'false') {
     errors.push('SESSION_COOKIE_SECURE must not be disabled in production.');
   }
+
+  // The online project kickoff (ADR 0018) stays unavailable until its site
+  // URL is set; when set, links in client emails and Stripe redirects must
+  // be https in production.
+  const kickoffSite = process.env.KICKOFF_SITE_URL || '';
+  if (IS_PRODUCTION && kickoffSite && !kickoffSite.startsWith('https://')) {
+    errors.push('KICKOFF_SITE_URL must be an https:// URL in production.');
+  }
 }
 
 /**
@@ -223,6 +231,19 @@ const env = {
   // Leadzaro is internal-only: paying clients are not invited to log in
   // unless this is explicitly turned back on.
   CLIENT_PORTAL_AUTO_INVITE: process.env.CLIENT_PORTAL_AUTO_INVITE === 'true',
+
+  // Online project kickoff (ADR 0018). KICKOFF_SITE_URL is the marketing
+  // site that hosts /get-started/ — Stripe returns there and client emails
+  // link there. Unset in production means the kickoff is unavailable.
+  // KICKOFF_ALLOWED_ORIGINS lists the browser origins allowed to call the
+  // public kickoff API (comma-separated; defaults to the site URL's origin).
+  // The price always comes from the active service plan named here, never
+  // from the browser.
+  KICKOFF_SITE_URL: (process.env.KICKOFF_SITE_URL || (IS_PRODUCTION ? '' : 'http://localhost:4300')).replace(/\/$/, ''),
+  KICKOFF_ALLOWED_ORIGINS: (process.env.KICKOFF_ALLOWED_ORIGINS || '').split(',').map((o) => o.trim().replace(/\/$/, '')).filter(Boolean),
+  KICKOFF_SERVICE_PLAN_KEY: process.env.KICKOFF_SERVICE_PLAN_KEY || 'starter_website',
+  KICKOFF_ACCESS_TTL_DAYS: Math.min(180, Math.max(1, parseInt(process.env.KICKOFF_ACCESS_TTL_DAYS, 10) || 30)),
+  KICKOFF_INVITATION_TTL_DAYS: Math.min(60, Math.max(1, parseInt(process.env.KICKOFF_INVITATION_TTL_DAYS, 10) || 14)),
 
   // No real Google Calendar/Cloud Storage credentials exist yet. Same
   // reasoning as ENRICHMENT_PROVIDER/STRIPE_PROVIDER: mock in dev, but

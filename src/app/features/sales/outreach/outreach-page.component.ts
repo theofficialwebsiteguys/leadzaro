@@ -86,6 +86,20 @@ export class OutreachPageComponent implements OnInit {
     .filter((a) => a.direction === 'inbound')
     .sort((a, b) => new Date(b.occurredAt || b.createdAt).getTime() - new Date(a.occurredAt || a.createdAt).getTime())[0] ?? null);
   readonly canSend = computed(() => this.org.hasPermission('outreach.create'));
+  /** V2 Phase 5: the personalized kickoff ("next steps / pay") link, shown once to copy into a reply. */
+  readonly canInvite = computed(() => this.org.hasPermission('payments.create'));
+  /** V2 Phase 5: managers turn a message that got a reply into an approved AI example. */
+  readonly canTeach = computed(() => this.org.hasPermission('workspace.manage'));
+  readonly savedExamples = signal<Set<string>>(new Set());
+  readonly repliedAfter = computed(() => {
+    const list = [...(this.thread()?.activities ?? [])].sort((a, b) => new Date(a.occurredAt || a.createdAt).getTime() - new Date(b.occurredAt || b.createdAt).getTime());
+    const ids = new Set<string>();
+    list.forEach((a, i) => { if (a.direction === 'outbound' && (a.body || a.note) && list.slice(i + 1).some((b) => b.direction === 'inbound' && b.intent !== 'out_of_office')) ids.add(a.id); });
+    return ids;
+  });
+  readonly nextSteps = signal<{ url: string; expiresAt: string } | null>(null);
+  readonly nextStepsBusy = signal(false);
+  readonly nextStepsCopied = signal(false);
   filter = 'needs_reply';
   scope = 'mine';
   q = '';
@@ -185,6 +199,29 @@ export class OutreachPageComponent implements OnInit {
     this.reply.set({ key: Date.now(), subject, body: '', to: last.fromAddress ?? null, activityId: last.id, warnings: [] });
   }
 
+  saveExample(a: Activity): void {
+    const id = this.threadId();
+    if (!id) return;
+    this.sales.saveExample(id, a.id).subscribe({
+      next: (r) => { this.savedExamples.update((s) => new Set(s).add(a.id)); this.message.set(`Saved as an example for ${r.brand}. New AI drafts will learn from it.`); },
+      error: (err) => this.message.set(err.error?.message || 'The example couldn’t be saved.'),
+    });
+  }
+
+  createNextSteps(): void {
+    const id = this.threadId();
+    if (!id) return;
+    this.nextStepsBusy.set(true);
+    this.sales.createKickoffInvitation(id).subscribe({
+      next: (r) => { this.nextStepsBusy.set(false); this.nextSteps.set(r); },
+      error: (err) => { this.nextStepsBusy.set(false); this.message.set(err.error?.message || 'The next-steps link couldn’t be created.'); },
+    });
+  }
+
+  copyNextSteps(url: string): void {
+    navigator.clipboard?.writeText(url).then(() => { this.nextStepsCopied.set(true); setTimeout(() => this.nextStepsCopied.set(false), 2000); }, () => undefined);
+  }
+
   replySent(): void {
     this.reply.set(null);
     this.message.set('Reply sent.');
@@ -197,6 +234,7 @@ export class OutreachPageComponent implements OnInit {
     this.threadId.set(c.opportunityId);
     this.thread.set(null);
     this.reply.set(null);
+    this.nextSteps.set(null);
     this.sales.workspace(c.opportunityId).subscribe({ next: (w) => this.thread.set(w), error: () => this.threadId.set(null) });
   }
 

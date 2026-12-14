@@ -21,11 +21,13 @@ const paymentRequests = require('./paymentRequestService');
 const paymentEvents = require('./paymentEventsService');
 const handoff = require('./handoffService');
 const reports = require('./reportService');
+const funnel = require('./funnelService');
 const contactDiscovery = require('./contactDiscoveryService');
 const introEmail = require('./introEmailService');
 const qualification = require('./qualificationService');
 const closing = require('./closingService');
 const onboarding = require('./onboardingService');
+const kickoff = require('../kickoff/kickoffService');
 const workSessions = require('./workSessionService');
 const teamWork = require('./teamWorkService');
 const myWork = require('./myWorkService');
@@ -273,6 +275,10 @@ router.post('/templates/preview', requirePermission('outreach.read'), handle((ct
 
 // ---- Reports
 router.get('/reports', read, handle((ctx, req) => reports.getReport(ctx, req.query)));
+// The outreach funnel with costs (V2 Phase 5): team-level numbers, for managers.
+// The learning loop (V2 Phase 5): a sent message that worked becomes an approved example for the brand's AI drafts.
+router.post('/leads/:id/activities/:activityId/save-example', requirePermission('workspace.manage'), handle((ctx, req) => brands.saveExample(ctx, req.params.id, req.params.activityId)));
+router.get('/reports/funnel', requireAnyPermission(['sales.view_team', 'dashboard.view']), handle((ctx, req) => funnel.funnel(ctx, req.query)));
 
 // ---- Guided workflow (ADR 0016)
 // My Work: every employee; the service builds only the sections their permissions allow.
@@ -334,6 +340,12 @@ const onboard = requirePermission('clients.onboard');
 router.get('/onboarding/:id', onboard, handle((ctx, req) => onboarding.getOnboarding(ctx, req.params.id)));
 router.put('/onboarding/:id', onboard, handle((ctx, req) => onboarding.save(ctx, req.params.id, req.body || {})));
 router.post('/onboarding/:id/complete', onboard, handle((ctx, req) => onboarding.save(ctx, req.params.id, req.body || {}, { complete: true })));
+
+// Online project kickoff (ADR 0018): the client's own intake, files, and
+// payment and project status, plus a personalized kickoff link for a lead.
+router.get('/leads/:id/kickoff', requireAnyPermission(['leads.read', 'clients.onboard']), handle((ctx, req) => kickoff.adminView(ctx, req.params.id)));
+router.post('/leads/:id/kickoff-invitation', pay, handle((ctx, req) => kickoff.createInvitation(ctx, req.params.id)));
+router.put('/leads/:id/kickoff/work-status', requireAnyPermission(['clients.onboard', 'sales.approve_close']), handle((ctx, req) => kickoff.setWorkStatus(ctx, req.params.id, req.body?.workStatus)));
 
 // Work time: each person's own timer; reviewers see everyone's.
 router.get('/time/current', handle((ctx) => workSessions.current(ctx)));

@@ -90,6 +90,7 @@ export class SidebarComponent implements OnInit, OnDestroy {
       { label: 'Clients', icon: 'folder', route: '/app/clients', permission: ['projects.manage', 'clients.onboard'] },
       { label: 'Team work', icon: 'users', route: '/app/team-work', permission: ['team.review_work', 'sales.approve_close'] },
       { label: 'Dashboard', icon: 'dashboard', route: '/app/dashboard', permission: 'dashboard.view' },
+      { label: 'Reports', icon: 'chart-bar', route: '/app/sales/reports', permission: ['sales.view_team', 'dashboard.view'] },
       { label: 'Domains', icon: 'globe', route: '/app/domains', permission: 'domains.view' },
     ],
   };

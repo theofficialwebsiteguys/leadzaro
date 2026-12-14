@@ -2,8 +2,10 @@ import { Injectable, inject } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import {
-  BillingSummary, Brand, CatalogProduct, Channels, DraftAdjust, FindingsResponse, ContactPoint, ContactResearch, PastedItem, ResearchRunSummary, SavedSearch, Conversation, ConversationCounts, EmailDraft, IntroDraft, Handoff, HandoffData, LeadList, LeadNote, MessageTemplate, PaymentRequest,
-  Qualification, QueueItem, RenderedMessage, SalesPayment, SessionNext, SalesReport, StripeClientMatches, StripeCustomer, StripeCustomerLink, StripeStatus, TodayData, UserRef, Workspace,
+  BillingSummary, Brand, CatalogProduct, Channels, ContactPoint, ContactResearch, Conversation, ConversationCounts, DraftAdjust, EmailDraft,
+  FindingsResponse, FunnelReport, Handoff, HandoffData, IntroDraft, KickoffAdmin, KickoffWorkStatus, LeadList, LeadNote, MessageTemplate, PastedItem,
+  PaymentRequest, Qualification, QueueItem, RenderedMessage, ResearchRunSummary, SalesPayment, SalesReport, SavedSearch, SessionNext,
+  StripeClientMatches, StripeCustomer, StripeCustomerLink, StripeStatus, TodayData, UserRef, Workspace,
 } from '../models/sales.model';
 
 type Data<T> = Observable<T>;
@@ -152,6 +154,11 @@ export class SalesService {
   completeHandoff(id: string, body: Partial<HandoffData>) { return this.send<Handoff>('post', `/leads/${id}/handoff/complete`, body); }
   retryHandoff(id: string) { return this.send<Handoff>('post', `/leads/${id}/handoff/retry`); }
 
+  // Online project kickoff (ADR 0018)
+  kickoff(id: string) { return this.get<KickoffAdmin>(`/leads/${id}/kickoff`); }
+  createKickoffInvitation(id: string) { return this.send<{ url: string; expiresAt: string }>('post', `/leads/${id}/kickoff-invitation`); }
+  setKickoffWorkStatus(id: string, workStatus: KickoffWorkStatus) { return this.send<KickoffAdmin>('put', `/leads/${id}/kickoff/work-status`, { workStatus }); }
+
   // Stripe
   stripeStatus() { return this.get<StripeStatus>('/stripe/status'); }
   catalog(refresh = false) { return refresh ? this.send<CatalogProduct[]>('post', '/stripe/catalog/refresh') : this.get<CatalogProduct[]>('/stripe/catalog'); }
@@ -167,6 +174,8 @@ export class SalesService {
   billing(organizationId: string, live = false) { return this.get<BillingSummary>(`/businesses/${organizationId}/billing`, { live: live ? 1 : undefined }); }
 
   // Reports
+  saveExample(id: string, activityId: string) { return this.send<{ saved: boolean; brand: string; count: number }>('post', `/leads/${id}/activities/${activityId}/save-example`); }
+  funnel(days: number) { return this.get<FunnelReport>('/reports/funnel', { days }); }
   report(filters: Record<string, unknown>) { return this.get<SalesReport>('/reports', { ...filters, tzOffset: tzOffset() }); }
 }
 

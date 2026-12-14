@@ -1,6 +1,6 @@
 'use strict';
 
-const { Brand, Opportunity } = require('../../models');
+const { Brand, Opportunity, OutreachActivity } = require('../../models');
 const { recordAudit } = require('../../core/audit/auditService');
 const { invalid, assertNoSecrets, isUniqueViolation } = require('../sales/salesCommon');
 
@@ -176,6 +176,39 @@ async function setLeadBrand(ctx, opportunityId, brandId) {
   return { brandId: brand.id, brandName: brand.name };
 }
 
+/**
+ * The learning loop (V2 Phase 5): a message that worked (they replied) is
+ * saved, by a manager, as an approved example for the deal's brand. The AI
+ * drafts read the newest examples first. The signature is stripped, since
+ * it is added to every draft anyway; at most 10 examples are kept.
+ */
+async function saveExample(ctx, opportunityId, activityId) {
+  if (!/^[0-9a-f-]{36}$/i.test(String(activityId))) throw invalid('Message not found', 404);
+  const opportunity = await Opportunity.findOne({ where: { id: opportunityId, agencyOrganizationId: ctx.agencyId, deletedAt: null } });
+  if (!opportunity) throw invalid('Lead not found', 404);
+  const activity = await OutreachActivity.findOne({
+    where: {
+      id: activityId, opportunityId: opportunity.id, organizationId: ctx.agencyId, direction: 'outbound',
+    },
+  });
+  if (!activity) throw invalid('Message not found', 404);
+  let message = String(activity.body || activity.note || '').replace(/\r\n/g, '\n').trim();
+  if (!message) throw invalid('That message has no text to learn from.', 409);
+  const brand = await brandFor(ctx.agencyId, opportunity);
+  if (!brand) throw invalid('This lead has no brand yet. Pick one first.', 409);
+  const signature = String(brand.signature || '').trim();
+  if (signature && message.endsWith(signature)) message = message.slice(0, -signature.length).trim();
+  message = message.replace(/^(Facebook|Instagram|Contact form) message: /, '').slice(0, 3000);
+  const channel = CHANNELS.includes(activity.channel) ? activity.channel : 'email';
+  const text = channel === 'email' && activity.subject ? `Subject: ${activity.subject}\n\n${message}` : message;
+  const examples = [{ channel, category: 'worked', text }, ...(brand.examples || []).filter((e) => e.text !== text)].slice(0, 10);
+  await brand.update({ examples });
+  await recordAudit({
+    organizationId: ctx.agencyId, actorUserId: ctx.userId, action: 'brand.example_saved', targetType: 'Brand', targetId: brand.id, metadata: { activityId }, req: ctx.req,
+  });
+  return { saved: true, brand: brand.name, count: examples.length };
+}
+
 module.exports = {
-  list, create, update, brandFor, catalogue, setLeadBrand, present, BILLING,
+  list, create, update, brandFor, catalogue, setLeadBrand, present, BILLING, saveExample,
 };

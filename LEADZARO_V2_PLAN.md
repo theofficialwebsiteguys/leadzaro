@@ -626,10 +626,24 @@ Not verified:
 2. Each person: Settings → My account → Reconnect Gmail.
 
 ### Phase 5 — Conversion & learning
-- [ ] Resume and merge the `kickoff-wip` branch (ADR 0018) as the "send next steps / pay" link
-- [ ] Portfolio matching; upgraded shareable audit
-- [ ] Funnel reports + cost per qualified business / per client
-- [ ] Approved-example learning loop
+- [x] Merged the `kickoff-wip` branch (ADR 0018). Two conflicts (model registry, service imports) were resolved by keeping both sides. Migration applied; `kickoff.test.js` passes 27/27.
+  - "Ready to start? Create a next-steps link" in the Inbox thread panel (`payments.create`): a personal kickoff link where they send their details and materials and pay the first month. It works once and expires.
+  - The link needs `KICKOFF_SITE_URL`: the marketing site's `/get-started/` page. Until that is set it stays off and says so.
+- [x] Outreach funnel (`GET /sales/reports/funnel`, `sales.view_team` or `dashboard.view`), at the top of Reports. Admins now have a Reports menu item.
+  - Unique businesses first contacted in 7/30/90/365 days, then replied, interested and clients.
+  - Broken down by first channel, industry, brand and the person who reached out.
+  - Shows messages sent, and AI/search spend in total, per reply and per client.
+- [x] Learning loop: on a sent message that got a reply, a manager (`workspace.manage`) clicks "save as an example". It is stored first in the brand's examples, without the signature, keeping 10. AI drafts read the newest 4.
+- [ ] *Deferred:* portfolio matching (no portfolio data yet) and the upgraded shareable audit (real crawl + PSI on `/audit/:token`).
+
+**Phase 5 completion note (2026-12-14, lean).**
+
+Done:
+- `ng build` passes.
+- Funnel SQL smoke on the dev DB: 5 contacted, 1 replied, 1 client; $0.33 AI spend.
+- Kickoff + guided-workflow tests: 39/39 pass. The test setup now forces `STRIPE_PROVIDER=mock`, so tests never reach a real Stripe account even when `.env` says `live`. This fixed the simulate-payment failure.
+
+Not verified: the funnel, next-steps and example buttons in a browser.
 
 ### Phase 6 — Optional (only if the data justifies it)
 - [ ] Playwright rendering · paid verification at discovery · Meta inbound sync · Gmail Pub/Sub · website previews · separate sending domain

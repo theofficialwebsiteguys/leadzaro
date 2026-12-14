@@ -21,12 +21,13 @@ import { ComposerComponent } from './composer.component';
 import { ContactResearchComponent } from './contact-research.component';
 import { OffersComponent } from './offers.component';
 import { HandoffComponent } from './handoff.component';
+import { KickoffPanelComponent } from './kickoff.component';
 import { WorkflowService } from '../../../core/services/workflow.service';
 import {
   MoneyPipe, RelativeDayPipe, isOverdue, nextActionLabel, sourceLabel, suggestDate, toLocalInput,
 } from '../shared/sales-format';
 
-type Tab = 'activity' | 'details' | 'offers' | 'handoff' | 'files';
+type Tab = 'activity' | 'details' | 'offers' | 'kickoff' | 'handoff' | 'files';
 const PROGRESS: SalesStage[] = ['new', 'contacting', 'qualified', 'proposal', 'awaiting_payment', 'won'];
 const EMPTY_QUAL: Record<QualificationKey, string> = {
   qualNeed: '', qualService: '', qualDecisionMaker: '', qualTiming: '', qualBudget: '',
@@ -44,7 +45,7 @@ interface TimelineEntry { at: string; activity?: Activity; note?: LeadNote }
   standalone: true,
   imports: [
     GoogleSearchComponent,
-    RouterLink, FormsModule, DatePipe, IconComponent, DialogComponent, OutcomeFormComponent, ComposerComponent, ContactResearchComponent, OffersComponent, HandoffComponent,
+    RouterLink, FormsModule, DatePipe, IconComponent, DialogComponent, OutcomeFormComponent, ComposerComponent, ContactResearchComponent, OffersComponent, HandoffComponent, KickoffPanelComponent,
     MoneyPipe, RelativeDayPipe, PhoneInputDirective, ZipInputDirective, PhonePipe,
   ],
   templateUrl: './workspace.component.html',
