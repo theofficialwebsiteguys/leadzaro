@@ -74,6 +74,8 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
 
   /** Search result id → the lead it became (or already was). */
   readonly opportunityFor = signal<Record<string, string>>({});
+  /** Businesses saved from these results: once there are some, Find points on to Reach out (ADR 0020). */
+  savedCount(): number { return Object.keys(this.opportunityFor()).length; }
   readonly discoveries = signal<Record<string, RowDiscovery>>({});
   readonly savedContact = signal<Record<string, ContactResearch | null>>({});
   readonly needsReview = signal<Record<string, PossibleDuplicate[]>>({});

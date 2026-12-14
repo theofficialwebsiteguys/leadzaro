@@ -1,57 +1,48 @@
 <aside class="sidebar">
 
   <!-- Brand -->
-  <div class="sidebar-brand">
-    <div class="brand-mark">
-      <img src="/logo.png" alt="Leadzaro" class="brand-logo-img" />
-    </div>
-    <div class="brand-text">
-      <span class="brand-name">Leadzaro</span>
-      <span class="brand-tag">Powered by <span>TWG</span></span>
-    </div>
-  </div>
+  <a class="sidebar-brand" routerLink="/app/my-work" (click)="closeMobile.emit()">
+    <img src="/logo.png" alt="" class="brand-logo-img" />
+    <span class="brand-name">Leadzaro</span>
+  </a>
 
-  <!-- Organization -->
-  @if (org.organization(); as organization) {
-    <div class="org-row">
-      <lz-icon name="globe" [size]="14" />
-      <span class="org-name">{{ organization.name }}</span>
-    </div>
-  }
-
-  <!-- Working as: one role at a time for people who hold several (ADR 0016) -->
-  @if (workMode.available().length > 1) {
-    <div class="mode-switch" role="radiogroup" aria-label="Working as">
-      <span class="mode-label">Working as</span>
-      <div class="mode-options">
-        @for (m of workMode.available(); track m) {
-          <button type="button" role="radio" [attr.aria-checked]="workMode.mode() === m" [class.active]="workMode.mode() === m" (click)="setMode(m)">{{ modeLabels[m] }}</button>
-        }
-      </div>
+  <!-- Working as: only when the person has genuinely different kinds of work (ADR 0016, 0020) -->
+  @if (modes().length > 1) {
+    <div class="mode-switch" role="radiogroup" aria-label="Working on">
+      @for (m of modes(); track m) {
+        <button type="button" role="radio" [attr.aria-checked]="isMode(m)" [class.active]="isMode(m)" (click)="setMode(m)">{{ switchLabels[m] }}</button>
+      }
     </div>
   }
 
   <!-- Navigation -->
   <nav class="sidebar-nav">
     @for (section of navSections(); track $index) {
-      @if (section.title) {
-        <div class="nav-section-label">{{ section.title }}</div>
-      }
-      @for (item of section.items; track item.route) {
-        <a
-          [routerLink]="item.route"
-          routerLinkActive="active"
-          [routerLinkActiveOptions]="{ exact: !!item.exact }"
-          [class.also-active]="alsoActive(item)"
-          class="nav-item"
-          (click)="closeMobile.emit()"
-        >
-          <span class="nav-icon">
-            <lz-icon [name]="item.icon" [size]="17" />
-          </span>
-          <span class="nav-label">{{ item.label }}</span>
-        </a>
-      }
+      <div class="nav-section" [class.steps]="section.steps">
+        @if (section.title) {
+          <div class="nav-section-label">{{ section.title }}</div>
+        }
+        @for (item of section.items; track item.route; let i = $index) {
+          <a
+            [routerLink]="item.route"
+            routerLinkActive="active"
+            [routerLinkActiveOptions]="{ exact: !!item.exact }"
+            [class.also-active]="alsoActive(item)"
+            class="nav-item"
+            (click)="closeMobile.emit()"
+          >
+            @if (section.steps) {
+              <span class="nav-step">{{ i + 1 }}</span>
+            } @else {
+              <span class="nav-icon"><lz-icon [name]="item.icon" [size]="16" /></span>
+            }
+            <span class="nav-label">{{ item.label }}</span>
+            @if (count(item); as n) {
+              <span class="nav-count" [class.hot]="item.count === 'replies'">{{ n > 99 ? '99+' : n }}</span>
+            }
+          </a>
+        }
+      </div>
     }
   </nav>
 
@@ -59,12 +50,12 @@
 
   <!-- User section -->
   <div class="sidebar-footer">
-    <button type="button" class="notif-row" (click)="toggleNotifications()" [class.open]="showNotifications()"
+    <button type="button" class="foot-row" (click)="toggleNotifications()" [class.open]="showNotifications()"
       [attr.aria-expanded]="showNotifications()" [attr.aria-label]="'Notifications' + (notifications.unreadCount() ? ', ' + notifications.unreadCount() + ' unread' : '')">
       <lz-icon name="bell" [size]="16" />
       <span>Notifications</span>
       @if (notifications.unreadCount() > 0) {
-        <span class="notif-badge">{{ notifications.unreadCount() > 99 ? '99+' : notifications.unreadCount() }}</span>
+        <span class="nav-count hot">{{ notifications.unreadCount() > 99 ? '99+' : notifications.unreadCount() }}</span>
       }
     </button>
     @if (showNotifications()) {
@@ -78,13 +69,11 @@
           <div class="user-name">{{ user.name }}</div>
           <div class="user-type">{{ org.membership()?.membershipType === 'client' ? 'Client' : (org.membership()?.title || org.organization()?.name || 'Team member') }}</div>
         </div>
+        <button class="logout-btn" (click)="logout()" aria-label="Log out" title="Log out">
+          <lz-icon name="logout" [size]="15" />
+        </button>
       </div>
     }
-
-    <button class="logout-btn" (click)="logout()">
-      <lz-icon name="logout" [size]="15" />
-      <span>Log Out</span>
-    </button>
   </div>
 
 </aside>

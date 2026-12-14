@@ -6,6 +6,7 @@ import { SalesService, actionKey } from '../../../core/services/sales.service';
 import { ContactPoint, DraftAdjust, Finding, IntroDraft, Workspace } from '../../../core/models/sales.model';
 import { ComposerComponent } from '../workspace/composer.component';
 import { IconComponent } from '../../../shared/icon/icon.component';
+import { NavCountsService } from '../../../core/services/nav-counts.service';
 
 type ManualKind = 'facebook' | 'instagram' | 'contact_form';
 type Channel = 'email' | ManualKind;
@@ -49,12 +50,11 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
   imports: [FormsModule, RouterLink, ComposerComponent, IconComponent],
   template: `
     <div class="page session">
-      <header class="bar-top">
-        <div>
-          <p class="eyebrow">Outreach</p>
-          <p class="progress">{{ sentCount() }} sent this session@if (remaining() !== null) { · {{ remaining() }} more ready }</p>
-        </div>
-        <a routerLink="/app/my-work" class="btn btn-ghost btn-sm">End session</a>
+      <header class="runbar">
+        <span class="run-title">Reach out</span>
+        <span class="run-progress" aria-hidden="true"><span [style.width.%]="progress()"></span></span>
+        <span class="run-count">{{ sentCount() }} sent@if (remaining() !== null) { · {{ remaining() }} more ready }</span>
+        <a routerLink="/app/my-work" class="btn btn-ghost btn-sm">Done for now</a>
       </header>
 
       @if (error()) { <div class="alert alert-error">{{ error() }} <button class="btn btn-ghost btn-sm" (click)="next()">Try again</button></div> }
@@ -161,9 +161,7 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
   `,
   styles: [`
     .session { max-width: 1180px; display: flex; flex-direction: column; gap: 16px; }
-    .bar-top { display: flex; justify-content: space-between; align-items: center; }
-    .eyebrow { margin: 0; font-size: .72rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--primary); }
-    .progress { margin: 2px 0 0; font-size: .85rem; color: var(--text-muted); }
+    .runbar { margin-bottom: 0; }
     .layout { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 16px; align-items: start;
       @media (max-width: 960px) { grid-template-columns: 1fr; } }
     .biz { padding: 22px 24px; display: flex; flex-direction: column;
@@ -197,6 +195,7 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
 })
 export class OutreachSessionComponent implements OnInit, OnDestroy {
   private readonly sales = inject(SalesService);
+  private readonly navCounts = inject(NavCountsService);
 
   readonly adjustments: { key: DraftAdjust; label: string }[] = [
     { key: 'shorter', label: 'Shorter' }, { key: 'friendlier', label: 'Friendlier' }, { key: 'more_direct', label: 'More direct' },
@@ -218,6 +217,12 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
   readonly opened = signal<ManualKind | null>(null);
   manualText: Record<string, string> = {};
   private readonly skipped: string[] = [];
+
+  /** How far through this session's businesses: sent out of sent + still ready. */
+  readonly progress = computed(() => {
+    const total = this.sentCount() + (this.remaining() ?? 0);
+    return total ? Math.round((this.sentCount() / total) * 100) : 0;
+  });
 
   /** The top reasons in plain words: open findings, strongest first. */
   readonly reasons = computed(() => this.findings().filter((f) => f.status !== 'dismissed').sort((a, b) => b.priority - a.priority).slice(0, 3));
@@ -354,6 +359,7 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
   }
 
   private advance(notice: string | null): void {
+    this.navCounts.refresh(true);
     this.notice.set(notice ?? '');
     if (notice) setTimeout(() => { if (this.notice() === notice) this.notice.set(''); }, 3000);
     this.ws.set(null);

@@ -1,4 +1,5 @@
 import { Component, OnInit, computed, effect, inject, signal } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { WorkflowService } from '../../core/services/workflow.service';
 import { SalesService } from '../../core/services/sales.service';
@@ -9,6 +10,7 @@ import { OrganizationContextService } from '../../core/services/organization-con
 import { MyWork, WorkCard } from '../../core/models/workflow.model';
 import { QueueItem } from '../../core/models/sales.model';
 import { IconComponent } from '../../shared/icon/icon.component';
+import { NavCountsService } from '../../core/services/nav-counts.service';
 import { nextActionLabel, relativeDay, suggestDate } from '../sales/shared/sales-format';
 
 const ALL_REASONS = ['reply', 'overdue', 'due_today', 'payment', 'new_lead', 'stalled', 'no_next_step'];
@@ -35,6 +37,15 @@ interface Row {
 
 interface Queue { key: string; label: string; hint: string; tone?: string; rows: Row[]; total?: number; empty: string; work?: boolean }
 
+/** One kind of work on Today (ADR 0020): a count and one button. */
+interface Lane {
+  key: 'replies' | 'followups' | 'reach' | 'approvals' | 'find';
+  title: string; hint: string; doneHint: string;
+  headline: string; why: string;
+  count: number | null; active: boolean;
+  cta: string; doneCta: string;
+}
+
 interface QualifySession { label: string; items: { id: string; name: string }[]; index: number }
 
 /**
@@ -47,186 +58,208 @@ interface QualifySession { label: string; items: { id: string; name: string }[];
 @Component({
   selector: 'app-my-work',
   standalone: true,
-  imports: [RouterLink, IconComponent],
+  imports: [RouterLink, NgTemplateOutlet, IconComponent],
   template: `
-    <div class="my-work">
-      <p class="hello">{{ greeting() }}</p>
-      @if (finished()) { <div class="alert alert-success">Queue finished — nice work.</div> }
+    <div class="page my-work" [class.wide]="view === 'follow-ups'">
+      @if (finished()) { <div class="alert alert-success">Done — that list is finished. Nice work.</div> }
       @if (error()) { <div class="alert alert-error">{{ error() }} <button class="btn btn-ghost btn-sm" (click)="load()">Try again</button></div> }
       @if (notice()) { <div class="alert alert-success" role="status">{{ notice() }}</div> }
 
       @let d = data();
-      @if (!d) {
+      @if (view === 'follow-ups') {
+        <!-- Follow-ups: everything already started that needs a next step (ADR 0020) -->
+        <header class="page-header">
+          <div>
+            <h1>Follow-ups</h1>
+            <p>Businesses you’ve already contacted that need a next step. Start, and Leadzaro takes you through what’s due, one at a time.</p>
+          </div>
+          @if (followUps().length) { <button class="btn btn-primary btn-lg" (click)="startFollowUps()"><lz-icon name="play" [size]="16" /> Start follow-ups ({{ followUps().length }})</button> }
+        </header>
+        @if (!d) { <div class="loading-state"><div class="spinner"></div></div> }
+        @else { <ng-container *ngTemplateOutlet="queueList" /> }
+      } @else if (!d) {
         <div class="loading-state"><div class="spinner"></div></div>
       } @else if (!mode()) {
-        <section class="card hero"><h1>Welcome</h1><p>Your account doesn’t have a work role yet. Ask an admin to add one in Settings → Team.</p></section>
+        <section class="card next-card"><h2>Welcome</h2><p>Your account doesn’t have a work role yet. Ask an admin to add one in Settings → Team.</p></section>
+      } @else if (outreach()) {
+        <!-- Today for outreach (ADR 0020): one thing to do next, then the day's work in order -->
+        <header class="today-head">
+          <p class="date">{{ today }}</p>
+          <h1>{{ greeting() }}</h1>
+        </header>
+
+        @let nl = nextLane();
+        @if (nl) {
+          <section class="card next-card">
+            <p class="eyebrow">Up next</p>
+            <h2>{{ nl.headline }}</h2>
+            <p>{{ nl.why }}</p>
+            <div class="next-actions">
+              <button type="button" class="btn btn-primary btn-xl" (click)="go(nl)">{{ nl.cta }} <lz-icon name="arrow-right" [size]="16" /></button>
+              @if (d.sales?.continueWith; as c) { <a class="pick-up" [routerLink]="['/app/work', c.opportunityId]">or pick up {{ c.businessName }} where you left off</a> }
+            </div>
+          </section>
+        } @else {
+          <section class="card next-card clear">
+            <p class="eyebrow">All clear</p>
+            <h2>You’re all caught up</h2>
+            <p>No replies, follow-ups or ready businesses are waiting.</p>
+          </section>
+        }
+
+        <h3 class="section-title">Today’s work, in order</h3>
+        <ol class="lane-list">
+          @for (l of lanes(); track l.key; let i = $index) {
+            <li class="lane" [class.is-next]="l.key === nl?.key" [class.is-done]="!l.active">
+              <span class="lane-step">@if (l.active) { {{ i + 1 }} } @else { <lz-icon name="check" [size]="14" /> }</span>
+              <div class="lane-main">
+                <span class="lane-title">{{ l.title }}</span>
+                <span class="lane-hint">{{ l.active ? l.hint : l.doneHint }}</span>
+              </div>
+              @if (l.count !== null) { <span class="lane-count">{{ l.count }}</span> }
+              <button type="button" class="btn" [class.btn-primary]="l.key === nl?.key" [class.btn-outline]="l.key !== nl?.key" [class.btn-ghost]="!l.active" (click)="go(l)">{{ l.active ? l.cta : l.doneCta }}</button>
+            </li>
+          }
+        </ol>
+        @if (d.sales; as s) {
+          <p class="foot-note">{{ s.awaitingReply.length }} waiting on their reply · <a routerLink="/app/follow-ups">See everything you’ve started</a></p>
+        }
+
+        @if (queues().length) {
+          <h3 class="section-title" id="approvals">Needs your approval</h3>
+          <ng-container *ngTemplateOutlet="queueList" />
+        }
       } @else {
-        <!-- What to do next -->
-        <section class="card hero">
+        <!-- Research and onboarding keep their single "next up" card -->
+        <section class="card next-card">
           @switch (mode()) {
-            @case ('sales') {
-              @let c = d.sales?.continueWith;
-              <p class="eyebrow">Next up</p>
-              @if (replyCount()) {
-                <h1>{{ replyCount() }} {{ replyCount() === 1 ? 'business replied' : 'businesses replied' }}</h1>
-                <p>Answer them first — each one has a suggested reply ready in the Inbox.</p>
-                <div class="hero-actions"><a routerLink="/app/outreach" class="btn btn-primary btn-xl"><lz-icon name="play" [size]="18" /> Reply now</a></div>
-              } @else if (followUps().length) {
-                <h1>{{ followUps().length }} follow-up{{ followUps().length === 1 ? '' : 's' }} due</h1>
-                <p>Overdue first, then today’s — one at a time.</p>
-                <div class="hero-actions"><button class="btn btn-primary btn-xl" (click)="startFollowUps()"><lz-icon name="play" [size]="18" /> Start follow-ups</button></div>
-              } @else if (sessionReady()) {
-                <h1>{{ sessionReady() }}{{ sessionCapped() ? '+' : '' }} business{{ sessionReady() === 1 ? '' : 'es' }} ready to contact</h1>
-                <p>One at a time, best first. Leadzaro writes the message — read it, send it, next.</p>
-                <div class="hero-actions"><a routerLink="/app/session" class="btn btn-primary btn-xl"><lz-icon name="play" [size]="18" /> Start outreach</a></div>
-              } @else if (c) {
-                <h1>Pick up {{ c.businessName }}</h1>
-                <p>You were working on it {{ when(c.at) }}.@if (c.nextActionAt) { Next: {{ nextLabel(c.nextActionType) }} {{ when(c.nextActionAt) }}. }</p>
-                <div class="hero-actions"><a class="btn btn-primary btn-xl" [routerLink]="['/app/work', c.opportunityId]"><lz-icon name="play" [size]="18" /> Continue</a></div>
-              } @else {
-                <h1>You’re all caught up</h1>
-                <p>No replies or follow-ups are waiting, and nobody new is ready to contact.</p>
-                <div class="hero-actions"><a routerLink="/app/search" class="btn btn-outline">Find more businesses</a></div>
-              }
-              @if (c && (replyCount() || followUps().length || sessionReady())) { <p class="stat">Or <a [routerLink]="['/app/work', c.opportunityId]">pick up {{ c.businessName }}</a> where you left off.</p> }
-            }
             @case ('qualifier') {
               @let dr = d.qualifier?.drafts?.[0];
-              <p class="eyebrow">Next up</p>
+              <p class="eyebrow">Up next</p>
               @if (session(); as s) {
-                <h1>Continue “{{ s.label }}”</h1>
+                <h2>Continue “{{ s.label }}”</h2>
                 <p>Business {{ s.index + 1 }} of {{ s.items.length }} — {{ s.items.length - s.index }} still to research.</p>
-                <div class="hero-actions"><a routerLink="/app/qualify" class="btn btn-primary btn-xl"><lz-icon name="play" [size]="18" /> Continue qualifying</a><a routerLink="/app/qualify/new" class="btn btn-ghost">or add one by hand</a></div>
+                <div class="next-actions"><a routerLink="/app/qualify" class="btn btn-primary btn-xl"><lz-icon name="play" [size]="18" /> Continue qualifying</a><a routerLink="/app/qualify/new" class="btn btn-ghost">or add one by hand</a></div>
               } @else if (dr) {
-                <h1>Finish {{ dr.businessName }}</h1>
+                <h2>Finish {{ dr.businessName }}</h2>
                 <p>You stopped at step {{ dr.step }} of 5, {{ when(dr.updatedAt) }}. It’s saved — pick up where you left off.</p>
-                <div class="hero-actions"><a class="btn btn-primary btn-xl" [routerLink]="['/app/qualify/resume', dr.key]"><lz-icon name="play" [size]="18" /> Resume</a><a routerLink="/app/qualify" class="btn btn-ghost">or find new businesses</a></div>
+                <div class="next-actions"><a class="btn btn-primary btn-xl" [routerLink]="['/app/qualify/resume', dr.key]"><lz-icon name="play" [size]="18" /> Resume</a><a routerLink="/app/qualify" class="btn btn-ghost">or find new businesses</a></div>
               } @else {
-                <h1>Qualify businesses</h1>
+                <h2>Qualify businesses</h2>
                 <p>Pick what and where, then go through the businesses one at a time: worth it or not, links, contact, reason, decide.</p>
-                <div class="hero-actions"><a routerLink="/app/qualify" class="btn btn-primary btn-xl"><lz-icon name="play" [size]="18" /> Start qualifying</a><a routerLink="/app/qualify/new" class="btn btn-ghost">or add one by hand</a></div>
+                <div class="next-actions"><a routerLink="/app/qualify" class="btn btn-primary btn-xl"><lz-icon name="play" [size]="18" /> Start qualifying</a><a routerLink="/app/qualify/new" class="btn btn-ghost">or add one by hand</a></div>
               }
               @if (d.qualifier; as q) { <p class="stat">{{ q.stats.completedThisWeek }} completed this week · {{ q.stats.pendingReview }} waiting for review · {{ q.stats.accepted }} accepted</p> }
             }
             @case ('client_manager') {
               @let first = firstRow();
-              <p class="eyebrow">Next up</p>
-              <h1>@if (first) { Onboard {{ first.title }} } @else { No onboarding waiting }</h1>
+              <p class="eyebrow">Up next</p>
+              <h2>@if (first) { Onboard {{ first.title }} } @else { No onboarding waiting }</h2>
               <p>Collect what the team needs to start: details, branding, content, requirements and access.</p>
-              @if (first) { <div class="hero-actions"><a class="btn btn-primary btn-xl" [routerLink]="first.link"><lz-icon name="play" [size]="18" /> Start</a></div> }
-            }
-            @case ('admin') {
-              <p class="eyebrow">Next up</p>
-              <h1>@if (adminTotal()) { {{ adminTotal() }} thing{{ adminTotal() === 1 ? '' : 's' }} need you } @else { Nothing waiting on you }</h1>
-              <p>Approve sales, settle possible duplicates, review qualifications and fix team time.</p>
+              @if (first) { <div class="next-actions"><a class="btn btn-primary btn-xl" [routerLink]="first.link"><lz-icon name="play" [size]="18" /> Start</a></div> }
             }
           }
         </section>
-
-        <!-- V2: new outreach, one business at a time -->
-        @if ((mode() === 'admin' || (mode() === 'sales' && (replyCount() || followUps().length))) && sessionReady()) {
-          <section class="card session-card">
-            <div><strong>{{ mode() === 'sales' ? 'Then: new outreach' : 'Outreach session' }}</strong>
-              <span class="form-hint">{{ sessionReady() }}{{ sessionCapped() ? '+' : '' }} business{{ sessionReady() === 1 ? '' : 'es' }} ready to contact, best first.</span></div>
-            <a routerLink="/app/session" class="btn btn-outline"><lz-icon name="play" [size]="14" /> Start outreach</a>
-          </section>
-        }
-
-        <!-- Counts that open their queue -->
-        @if (queues().length) {
-          <div class="chips" role="tablist" aria-label="Queues">
-            @for (qq of queues(); track qq.key) {
-              <button type="button" role="tab" class="qchip" [attr.data-tone]="qq.tone" [class.on]="qq.key === selected()?.key" [attr.aria-selected]="qq.key === selected()?.key" (click)="select(qq.key)">
-                <span class="n">{{ qq.total ?? qq.rows.length }}</span><span class="l">{{ qq.label }}</span>
-              </button>
-            }
-          </div>
-        }
-
-        @if (selected(); as sq) {
-          <div class="list-head">
-            <div><h2 class="list-title">{{ sq.label }}</h2><p class="list-hint">{{ sq.hint }}</p></div>
-            @if (sq.work && sq.rows.length > 1) { <button class="btn btn-outline btn-sm" (click)="workQueue(sq)"><lz-icon name="play" [size]="12" /> Work through these</button> }
-          </div>
-          @if (!sq.rows.length) {
-            <p class="empty card">{{ sq.empty }}</p>
-          } @else {
-            <ul class="rows card">
-              @for (r of sq.rows.slice(0, 25); track r.key) {
-                <li [class.open]="expanded() === r.key">
-                  <div class="row">
-                    <button type="button" class="expand" (click)="toggle(r.key)" [attr.aria-expanded]="expanded() === r.key" [attr.aria-label]="'Details for ' + r.title"><lz-icon name="chevron-right" [size]="14" /></button>
-                    <div class="main">
-                      <div class="line1"><strong>{{ r.title }}</strong>@if (r.where) { <span class="muted"> · {{ r.where }}</span> }@if (r.status) { <span class="status" [attr.data-tone]="r.tone">{{ r.status }}</span> }</div>
-                      @if (r.reason) { <div class="reason">{{ r.reason }}</div> }
-                      <div class="meta">
-                        @if (r.last) { <span><lz-icon name="clock" [size]="11" /> {{ r.last }}</span> }
-                        @if (r.next) { <span class="next"><lz-icon name="arrow-right" [size]="11" /> {{ r.next }}</span> }
-                      </div>
-                    </div>
-                    <a class="btn btn-sm" [class.btn-primary]="$first" [class.btn-outline]="!$first" [routerLink]="r.link" [queryParams]="sq.work && r.opportunityId && mode() === 'sales' ? { queue: 1 } : (r.query ?? null)" (click)="openFrom(sq, r)">{{ r.action }}</a>
-                  </div>
-                  @if (expanded() === r.key) {
-                    <div class="details">
-                      @if (r.detail) { <p>{{ r.detail }}</p> }
-                      @if (r.opportunityId && mode() === 'sales') {
-                        <div class="inline-actions">
-                          <span class="muted">Reschedule:</span>
-                          @for (o of snoozes; track o.days) { <button class="btn btn-ghost btn-sm" (click)="reschedule(r, o.days)" [disabled]="busy()">{{ o.label }}</button> }
-                          @if (canPark(r)) { <button class="btn btn-ghost btn-sm" (click)="park(r)" [disabled]="busy()">Park in nurture (3 months)</button> }
-                        </div>
-                      }
-                      @if (!r.detail && !(r.opportunityId && mode() === 'sales')) { <p class="muted">Nothing more to show — open it for the full picture.</p> }
-                    </div>
-                  }
-                </li>
-              }
-            </ul>
-            @if (sq.rows.length > 25) { <p class="more">and {{ sq.rows.length - 25 }} more</p> }
-          }
-        }
-        @if (d.timer.abandoned) { <p class="note"><a routerLink="/app/time">You left a timer running — fix it</a> so your time counts.</p> }
+        <ng-container *ngTemplateOutlet="queueList" />
       }
+      @if (d && d.timer.abandoned) { <p class="foot-note"><a routerLink="/app/time">You left a timer running — fix it</a> so your time counts.</p> }
     </div>
+
+    <!-- A set of lists, one open at a time, each row with one main action -->
+    <ng-template #queueList>
+      @if (queues().length > 1) {
+        <div class="chips" role="tablist" aria-label="Lists">
+          @for (qq of queues(); track qq.key) {
+            <button type="button" role="tab" class="qchip" [attr.data-tone]="qq.tone" [class.on]="qq.key === selected()?.key" [attr.aria-selected]="qq.key === selected()?.key" (click)="select(qq.key)">
+              <span class="l">{{ qq.label }}</span><span class="n">{{ qq.total ?? qq.rows.length }}</span>
+            </button>
+          }
+        </div>
+      }
+      @if (selected(); as sq) {
+        <div class="list-head">
+          <p class="list-hint">{{ sq.hint }}</p>
+          @if (sq.work && sq.rows.length > 1) { <button class="btn btn-outline btn-sm" (click)="workQueue(sq)"><lz-icon name="play" [size]="12" /> Go through these</button> }
+        </div>
+        @if (!sq.rows.length) {
+          <p class="empty card">{{ sq.empty }}</p>
+        } @else {
+          <ul class="rows card">
+            @for (r of sq.rows.slice(0, 25); track r.key) {
+              <li [class.open]="expanded() === r.key">
+                <div class="row">
+                  <button type="button" class="expand" (click)="toggle(r.key)" [attr.aria-expanded]="expanded() === r.key" [attr.aria-label]="'Details for ' + r.title"><lz-icon name="chevron-right" [size]="14" /></button>
+                  <div class="main">
+                    <div class="line1"><strong>{{ r.title }}</strong>@if (r.where) { <span class="muted"> · {{ r.where }}</span> }@if (r.status) { <span class="status" [attr.data-tone]="r.tone">{{ r.status }}</span> }</div>
+                    @if (r.reason) { <div class="reason">{{ r.reason }}</div> }
+                    <div class="meta">
+                      @if (r.last) { <span><lz-icon name="clock" [size]="11" /> {{ r.last }}</span> }
+                      @if (r.next) { <span class="next"><lz-icon name="arrow-right" [size]="11" /> {{ r.next }}</span> }
+                    </div>
+                  </div>
+                  <a class="btn btn-sm" [class.btn-primary]="$first" [class.btn-outline]="!$first" [routerLink]="r.link" [queryParams]="sq.work && r.opportunityId && outreach() ? { queue: 1 } : (r.query ?? null)" (click)="openFrom(sq, r)">{{ r.action }}</a>
+                </div>
+                @if (expanded() === r.key) {
+                  <div class="details">
+                    @if (r.detail) { <p>{{ r.detail }}</p> }
+                    @if (r.opportunityId && outreach()) {
+                      <div class="inline-actions">
+                        <span class="muted">Reschedule:</span>
+                        @for (o of snoozes; track o.days) { <button class="btn btn-ghost btn-sm" (click)="reschedule(r, o.days)" [disabled]="busy()">{{ o.label }}</button> }
+                        @if (canPark(r)) { <button class="btn btn-ghost btn-sm" (click)="park(r)" [disabled]="busy()">Park in nurture (3 months)</button> }
+                      </div>
+                    }
+                    @if (!r.detail && !(r.opportunityId && outreach())) { <p class="muted">Nothing more to show — open it for the full picture.</p> }
+                  </div>
+                }
+              </li>
+            }
+          </ul>
+          @if (sq.rows.length > 25) { <p class="more">and {{ sq.rows.length - 25 }} more</p> }
+        }
+      }
+    </ng-template>
   `,
   styles: [`
-    .my-work { max-width: 820px; margin: 0 auto; padding: 8px 4px 40px; }
-    .hello { color: var(--text-muted); margin: 0 0 10px; font-size: .9rem; }
-    .hero { padding: 26px 28px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start;
-      h1 { font-family: var(--font-display); font-size: 1.55rem; margin: 0; letter-spacing: -.02em; } p { margin: 0; color: var(--text-muted); }
-      @media (max-width: 520px) { padding: 20px 18px; h1 { font-size: 1.3rem; } } }
-    .btn-xl { padding: 13px 24px; font-size: 1.02rem; border-radius: 12px; display: inline-flex; gap: 8px; align-items: center; }
-    .hero-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+    .my-work { max-width: 860px; display: flex; flex-direction: column; gap: 14px; &.wide { max-width: 980px; } .page-header { margin-bottom: 4px; } }
+    .today-head { margin: 4px 0 2px; h1 { margin: 2px 0 0; } }
+    .date { margin: 0; color: var(--text-muted); font-size: .85rem; }
+    .next-card { padding: 26px 28px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
+      background: linear-gradient(180deg, #fff, #FAFAFF); border-color: var(--primary-100);
+      h2 { margin: 0; font-size: 1.45rem; } p { margin: 0; color: var(--text-muted); }
+      &.clear { background: var(--card); border-color: var(--border); }
+      @media (max-width: 520px) { padding: 20px 18px; h2 { font-size: 1.2rem; } } }
     .eyebrow { margin: 0; font-size: .7rem; text-transform: uppercase; letter-spacing: .08em; color: var(--primary); font-weight: 700; }
-    .stat { font-size: .82rem; }
-    .session-card { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 18px; flex-wrap: wrap;
-      div { display: flex; flex-direction: column; gap: 2px; } }
-    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 6px; }
-    .qchip { --c: var(--primary); display: inline-flex; align-items: baseline; gap: 6px; border: 1px solid var(--border); border-bottom: 3px solid var(--c); background: var(--card); border-radius: 10px; padding: 8px 12px; cursor: pointer; color: var(--text-secondary);
-      &[data-tone='danger'] { --c: var(--danger); } &[data-tone='warning'] { --c: var(--warning); } &[data-tone='success'] { --c: var(--success); } &[data-tone='muted'] { --c: #94a3b8; }
-      .n { font-weight: 800; font-size: 1.05rem; color: var(--text-primary); font-family: var(--font-display); } .l { font-size: .82rem; }
-      &.on { background: var(--primary-50); border-color: var(--primary-200); border-bottom-color: var(--c); color: var(--primary-dark); }
-      &:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; } }
-    .list-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; margin: 16px 0 8px; flex-wrap: wrap; }
-    .list-title { font-size: .8rem; text-transform: uppercase; letter-spacing: .06em; color: var(--text-muted); margin: 0; }
-    .list-hint { margin: 2px 0 0; font-size: .8rem; color: var(--text-muted); }
+    .next-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 12px; }
+    .pick-up { font-size: .85rem; color: var(--text-muted); &:hover { color: var(--primary); } }
+    .stat { font-size: .82rem; margin-top: 6px !important; }
+    .section-title { margin: 12px 0 0; font-size: .75rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); }
+    .foot-note { margin: 0; font-size: .84rem; color: var(--text-muted); }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .qchip { --c: var(--text-muted); display: inline-flex; align-items: center; gap: 8px; border: 1px solid var(--border); background: var(--card); border-radius: 999px; padding: 6px 8px 6px 14px; cursor: pointer; color: var(--text-secondary); font-size: .84rem; font-weight: 500;
+      &[data-tone='danger'] { --c: var(--danger); } &[data-tone='warning'] { --c: var(--warning); } &[data-tone='success'] { --c: var(--success); }
+      .n { min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--bg-2); color: var(--text-primary); font-weight: 700; font-size: .75rem; text-align: center; }
+      &.on { background: var(--text-primary); border-color: var(--text-primary); color: #fff; .n { background: rgba(255,255,255,.18); color: #fff; } }
+      &:not(.on) .n { box-shadow: inset 0 -2px 0 var(--c); } }
+    .list-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .list-hint { margin: 0; font-size: .85rem; color: var(--text-muted); }
     .empty { padding: 18px; color: var(--text-muted); font-size: .88rem; margin: 0; }
     .rows { list-style: none; margin: 0; padding: 4px; }
-    .rows li { border-radius: var(--radius); &:hover, &.open { background: var(--bg); } & + li { border-top: 1px solid var(--border); } }
+    .rows li { border-radius: var(--radius); &:hover, &.open { background: var(--bg); } & + li { border-top: 1px solid var(--border-light); } }
     .row { display: flex; align-items: center; gap: 10px; padding: 10px 8px; }
     .expand { background: none; border: 0; color: var(--text-muted); cursor: pointer; padding: 4px; border-radius: 6px; flex-shrink: 0; lz-icon { transition: transform .15s; } }
     li.open .expand lz-icon { transform: rotate(90deg); }
     .main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
     .line1 { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; strong { color: var(--text-primary); font-size: .95rem; } }
     .status { font-size: .7rem; font-weight: 600; border-radius: var(--radius-full); padding: 1px 8px; background: var(--bg-2); color: var(--text-secondary);
-      &[data-tone='danger'] { background: var(--danger-bg); color: var(--danger-text); } &[data-tone='warning'] { background: var(--warning-bg); color: var(--warning-text, #92400e); }
-      &[data-tone='success'] { background: var(--success-bg, #dcfce7); color: var(--success); } }
+      &[data-tone='danger'] { background: var(--danger-bg); color: var(--danger-text); } &[data-tone='warning'] { background: var(--warning-bg); color: var(--warning-text); }
+      &[data-tone='success'] { background: var(--success-bg); color: var(--success-text); } }
     .reason { font-size: .82rem; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: .75rem; color: var(--text-muted); span { display: inline-flex; gap: 4px; align-items: center; } .next { color: var(--text-secondary); } }
     .details { padding: 0 12px 12px 42px; font-size: .84rem; color: var(--text-secondary); p { margin: 0 0 6px; } }
     .inline-actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
     .muted { color: var(--text-muted); }
-    .more, .note { font-size: .8rem; color: var(--text-muted); margin: 8px 4px; }
+    .more { font-size: .8rem; color: var(--text-muted); margin: 0 4px; }
     @media (max-width: 560px) { .row { flex-wrap: wrap; } .row .btn { margin-left: 34px; } .reason { white-space: normal; } }
   `],
 })
@@ -266,18 +299,76 @@ export class MyWorkComponent implements OnInit {
     return a ? a.closingsToApprove + a.creditsToReview + a.abandonedTimers + a.readyForAssignment + a.failedHandoffs + (a.duplicatesToReview ?? 0) : 0;
   });
 
-  /** The queues for the role being worked, in the order they should be worked. */
+  /** 'today' (home) or 'follow-ups' (the lists of work already started), from the route. */
+  readonly view: 'today' | 'follow-ups' = this.route.snapshot.data['view'] === 'follow-ups' ? 'follow-ups' : 'today';
+  readonly today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  private readonly navCounts = inject(NavCountsService);
+
+  /** Sales and admin share the outreach home (ADR 0020). */
+  readonly outreach = computed(() => this.mode() === 'sales' || this.mode() === 'admin');
+
+  /** The lists shown: work already started (Follow-ups), approvals (outreach home) or the role's own queues. */
   readonly queues = computed<Queue[]>(() => {
     const d = this.data();
     if (!d) return [];
+    if (this.view === 'follow-ups') return this.salesQueues(d);
     switch (this.mode()) {
-      case 'sales': return this.salesQueues(d);
+      case 'sales': case 'admin': return this.adminQueues(d);
       case 'qualifier': return this.qualifierQueues(d);
       case 'client_manager': return this.clientQueues(d);
-      case 'admin': return this.adminQueues(d);
       default: return [];
     }
   });
+
+  readonly replyCount = computed(() => this.navCounts.counts().replies ?? this.queue().filter((q) => q.reason === 'reply').length);
+  readonly followUps = computed(() => this.queue().filter((q) => ['overdue', 'due_today', 'payment'].includes(q.reason)));
+
+  /** The day's outreach work in the order it should be done: answer, follow up, start new, approve, refill. */
+  readonly lanes = computed<Lane[]>(() => {
+    const d = this.data();
+    const replies = this.replyCount();
+    const follow = this.followUps().length;
+    const ready = this.sessionReady();
+    const lanes: Lane[] = [];
+    if (this.org.hasPermission('outreach.read')) {
+      lanes.push({ key: 'replies', title: 'Reply to people who wrote back', hint: 'A suggested reply is ready for each one.', doneHint: 'Nobody is waiting on you.',
+        headline: `${replies} ${replies === 1 ? 'business wrote' : 'businesses wrote'} back`, why: 'Answer while it’s warm — a suggested reply is ready for each one.',
+        count: replies, active: replies > 0, cta: 'Reply', doneCta: 'Open' });
+      lanes.push({ key: 'followups', title: 'Follow up', hint: 'Overdue first, then today’s.', doneHint: 'Nothing due today.',
+        headline: `${follow} follow-up${follow === 1 ? '' : 's'} due`, why: 'Businesses you’ve contacted that need a nudge today — one at a time.',
+        count: follow, active: follow > 0, cta: 'Start', doneCta: 'See all' });
+    }
+    if (ready !== null) {
+      lanes.push({ key: 'reach', title: 'Reach out to new businesses', hint: 'Best first — the message is written for you.', doneHint: 'Nobody new is ready yet.',
+        headline: `${ready}${this.sessionCapped() ? '+' : ''} business${ready === 1 ? '' : 'es'} ready to contact`, why: 'One at a time, best first. Leadzaro writes the message — read it, send it, next.',
+        count: ready, active: ready > 0, cta: 'Start', doneCta: 'Open' });
+    }
+    const approvals = this.adminTotal();
+    if (d?.admin) {
+      lanes.push({ key: 'approvals', title: 'Approvals', hint: 'Sales to approve, duplicates to settle, work to review.', doneHint: 'Nothing waiting on you.',
+        headline: `${approvals} thing${approvals === 1 ? '' : 's'} need${approvals === 1 ? 's' : ''} your approval`, why: 'Approve sales, settle possible duplicates and review the team’s work.',
+        count: approvals, active: approvals > 0, cta: 'Review', doneCta: 'Open' });
+    }
+    if (this.org.hasPermission('leads.search')) {
+      const low = ready !== null && ready < 15;
+      lanes.push({ key: 'find', title: 'Find more businesses', hint: low ? `Only ${ready ?? 0} ready to contact — add more so tomorrow isn’t empty.` : 'Keep the pipeline full.', doneHint: 'Plenty ready to contact.',
+        headline: 'Find more businesses to contact', why: 'Pick a type of business and an area. Research and the first message are done for you.',
+        count: null, active: low, cta: 'Find', doneCta: 'Find' });
+    }
+    return lanes;
+  });
+
+  readonly nextLane = computed<Lane | null>(() => this.lanes().find((l) => l.active) ?? null);
+
+  go(l: Lane): void {
+    switch (l.key) {
+      case 'replies': this.router.navigate(['/app/outreach']); break;
+      case 'followups': if (l.active) this.startFollowUps(); else this.router.navigate(['/app/follow-ups']); break;
+      case 'reach': this.router.navigate(['/app/session']); break;
+      case 'approvals': document.getElementById('approvals')?.scrollIntoView({ behavior: 'smooth' }); break;
+      case 'find': this.router.navigate(['/app/search']); break;
+    }
+  }
 
   readonly firstRow = computed<Row | null>(() => this.queues().find((q) => q.rows.length)?.rows[0] ?? null);
 
@@ -289,7 +380,7 @@ export class MyWorkComponent implements OnInit {
   constructor() {
     // Switching "Working as" reloads only what that role needs.
     effect(() => {
-      if (this.mode() === 'sales') this.loadQueue();
+      if ((this.mode() === 'sales' || this.mode() === 'admin') && this.org.hasPermission('outreach.read')) this.loadQueue();
     });
     effect(() => {
       const mode = this.mode();
@@ -299,8 +390,6 @@ export class MyWorkComponent implements OnInit {
     });
   }
 
-  readonly replyCount = computed(() => this.queue().filter((q) => q.reason === 'reply').length);
-  readonly followUps = computed(() => this.queue().filter((q) => ['overdue', 'due_today', 'payment'].includes(q.reason)));
 
   /** V2: businesses ready for an outreach session (null when not shown). */
   readonly sessionReady = signal<number | null>(null);
@@ -364,7 +453,7 @@ export class MyWorkComponent implements OnInit {
     if (!s) return [];
     const byReason = (reason: string) => this.queue().filter((q) => q.reason === reason);
     const closing = s.closing.filter((c) => c.closingStatus !== 'submitted');
-    return [
+    const lists = [
       { key: 'new', label: 'New from qualifiers', hint: 'Qualified and assigned to you — accept, then make first contact.', tone: 'primary', rows: s.newlyAssigned.map((c) => this.salesRow(c, c.pendingAcceptance ? 'Accept & start' : 'Start', { status: c.pendingAcceptance ? 'New — not accepted yet' : 'Accepted', detail: c.qualifiedBy ? `Qualified by ${c.qualifiedBy.name}${c.reason ? `: ${c.reason}` : ''}` : (c.reason ?? null), tone: 'success' })), empty: 'Nothing new from qualifiers.', work: true },
       { key: 'replies', label: 'Replies', hint: 'They answered — reply first.', tone: 'danger', rows: byReason('reply').map((q) => this.salesRow(q, 'Reply', { tone: 'danger', link: ['/app/outreach'], query: { open: q.opportunityId } })), empty: 'No one is waiting on a reply from you.' },
       { key: 'overdue', label: 'Overdue', hint: 'Follow-ups whose date has passed, oldest first.', tone: 'warning', rows: byReason('overdue').map((q) => this.salesRow(q, 'Follow up', { tone: 'warning' })), empty: 'No overdue follow-ups.', work: true },
@@ -375,7 +464,9 @@ export class MyWorkComponent implements OnInit {
       { key: 'meetings', label: 'Meetings', hint: 'Booked meetings — record how they went.', rows: s.meetings.map((c) => this.salesRow(c, 'Open', { next: c.at ? `Meeting ${relativeDay(c.at)}${c.method ? ` · ${c.method}` : ''}` : null })), empty: 'No meetings booked.' },
       { key: 'closing', label: 'Closing', hint: 'Paid or sent back — submit for approval.', tone: 'success', rows: closing.map((c) => this.salesRow(c, c.closingStatus === 'returned' ? 'Fix & resubmit' : 'Submit', { status: c.closingStatus === 'returned' ? 'Sent back' : 'Payment received', detail: c.reviewNote ?? null })), empty: 'Nothing to close right now.' },
       { key: 'stalled', label: 'Stalled', hint: 'Gone quiet, or no next step — re-engage or park them.', tone: 'muted', rows: [...byReason('stalled'), ...byReason('no_next_step')].map((q) => this.salesRow(q, 'Re-engage')), empty: 'Nothing has gone quiet.', work: true },
-    ].filter((q) => q.rows.length || ['new', 'replies', 'overdue', 'today'].includes(q.key));
+    ];
+    const order = ['overdue', 'today', 'replies', 'payments', 'meetings', 'closing', 'new', 'new_leads', 'stalled', 'waiting'];
+    return lists.filter((q) => q.rows.length || ['overdue', 'today'].includes(q.key)).sort((x, y) => order.indexOf(x.key) - order.indexOf(y.key));
   }
 
   private qualifierQueues(d: MyWork): Queue[] {
@@ -473,7 +564,7 @@ export class MyWorkComponent implements OnInit {
 
   /** Opening a row from a sales queue works through that queue, so "next lead" follows on. */
   openFrom(q: Queue, r: Row): void {
-    if (this.mode() !== 'sales' || !q.work || !r.opportunityId) return;
+    if (!this.outreach() || !q.work || !r.opportunityId) return;
     const items = this.itemsFor(q);
     this.workQueueService.start(items, { reasons: [q.key], stage: '' });
     this.workQueueService.focus(r.opportunityId);
@@ -520,7 +611,7 @@ export class MyWorkComponent implements OnInit {
   private refresh(): void {
     this.expanded.set(null);
     this.load();
-    if (this.mode() === 'sales') this.loadQueue();
+    if (this.outreach()) this.loadQueue();
   }
 
   private flash(text: string): void {

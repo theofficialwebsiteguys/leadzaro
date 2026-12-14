@@ -88,3 +88,6 @@
 .next-steps { display: flex; gap: 8px; input { flex: 1; font-size: .8rem; } }
 .next-steps-btn { align-self: flex-start; }
 .link-btn { border: none; background: none; padding: 0; cursor: pointer; font: inherit; font-size: .75rem; color: var(--primary-dark); align-self: flex-start; &:hover { text-decoration: underline; } &:disabled { opacity: .6; cursor: default; } }
+
+/* Replies run one at a time (ADR 0020) */
+.run-count { margin: 0 0 2px; font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--primary); }

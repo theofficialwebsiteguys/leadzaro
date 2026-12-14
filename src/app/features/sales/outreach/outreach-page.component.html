@@ -1,8 +1,8 @@
 <div class="page outreach">
   <header class="page-header">
     <div>
-      <h1>Inbox</h1>
-      <p>Replies arrive here on their own. Open one to see the thread and a suggested reply.</p>
+      <h1>Replies</h1>
+      <p>People who wrote back. Each one opens with a suggested reply — read it, send it, and the next one opens.</p>
     </div>
     <button type="button" class="btn btn-outline btn-sm" (click)="checkReplies()" [disabled]="syncing()">{{ syncing() ? 'Checking…' : 'Check for replies' }}</button>
   </header>
@@ -89,6 +89,7 @@
             } @else {
               <header class="t-head">
                 <div>
+                  @if (replyPosition(); as p) { <p class="run-count">Reply {{ p.at }} of {{ p.of }}</p> }
                   <h3>{{ w.business.name }}</h3>
                   <p>{{ w.business.city }} · {{ w.opportunity.stageLabel }}@if (w.business.email) { · {{ w.business.email }} }@if (w.business.phone) { · {{ w.business.phone }} }</p>
                 </div>

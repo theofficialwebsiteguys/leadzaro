@@ -9,6 +9,7 @@ import {
   CHANNEL_LABELS, Channels, Conversation, MessageTemplate, RenderedMessage, TEMPLATE_CATEGORIES,
 } from '../../../core/models/sales.model';
 import { IconComponent } from '../../../shared/icon/icon.component';
+import { NavCountsService } from '../../../core/services/nav-counts.service';
 import { DialogComponent } from '../../../shared/dialog/dialog.component';
 import { RelativeDayPipe, nextActionLabel } from '../shared/sales-format';
 import { ComposerComponent } from '../workspace/composer.component';
@@ -37,6 +38,10 @@ export class OutreachPageComponent implements OnInit {
   private readonly router = inject(Router);
   private readonly origin = inject(NavOriginService);
   readonly org = inject(OrganizationContextService);
+  private readonly navCounts = inject(NavCountsService);
+  /** Replies run one at a time (ADR 0020): the next one opens with a suggested reply. */
+  private autoSuggest = false;
+  private justSent: string | null = null;
 
   /** "Back" from the lead returns to this list as it is now (ADR 0017). */
   rememberOrigin(): void { this.origin.remember('conversations', this.router.url); }
@@ -148,6 +153,13 @@ export class OutreachPageComponent implements OnInit {
         this.counts.set(res.counts);
         this.loading.set(false);
         this.error.set('');
+        if (this.filter === 'needs_reply') {
+          const next = res.items.find((c) => c.status === 'needs_reply' && c.opportunityId !== this.justSent);
+          const advancing = this.justSent !== null;
+          this.justSent = null;
+          if (next && (advancing || !this.threadId())) { this.autoSuggest = true; this.openThread(next); }
+          else if (advancing) { this.threadId.set(null); this.message.set('That was the last one — every reply is answered.'); }
+        }
         // Open on the busiest useful tab the first time.
         if (this.filter === 'needs_reply' && !res.counts.needs_reply && res.counts.all && !this.autoPicked) {
           this.autoPicked = true;
@@ -228,6 +240,8 @@ export class OutreachPageComponent implements OnInit {
   replySent(): void {
     this.reply.set(null);
     this.message.set('Reply sent.');
+    this.navCounts.refresh(true);
+    if (this.filter === 'needs_reply') { this.justSent = this.threadId(); this.loadConversations(); return; }
     const id = this.threadId();
     if (id) this.sales.workspace(id).subscribe({ next: (w) => this.thread.set(w), error: () => undefined });
     this.loadConversations();
@@ -238,7 +252,23 @@ export class OutreachPageComponent implements OnInit {
     this.thread.set(null);
     this.reply.set(null);
     this.nextSteps.set(null);
-    this.sales.workspace(c.opportunityId).subscribe({ next: (w) => this.thread.set(w), error: () => this.threadId.set(null) });
+    const auto = this.autoSuggest;
+    this.autoSuggest = false;
+    this.sales.workspace(c.opportunityId).subscribe({
+      next: (w) => {
+        this.thread.set(w);
+        if (auto && this.canSend() && this.lastInbound() && !w.opportunity.doNotContact) this.suggestReply();
+      },
+      error: () => this.threadId.set(null),
+    });
+  }
+
+  /** "Reply 2 of 5" while working through the waiting replies. */
+  replyPosition(): { at: number; of: number } | null {
+    if (this.filter !== 'needs_reply') return null;
+    const waiting = this.conversations().filter((c) => c.status === 'needs_reply');
+    const at = waiting.findIndex((c) => c.opportunityId === this.threadId());
+    return at >= 0 ? { at: at + 1, of: waiting.length } : null;
   }
 
   channelSummary(c: Conversation): string {

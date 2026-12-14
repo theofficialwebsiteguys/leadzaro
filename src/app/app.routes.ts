@@ -64,6 +64,13 @@ export const routes: Routes = [
         title: 'Lead · Leadzaro',
         loadComponent: () => import('./features/work/work.component').then((m) => m.WorkComponent),
       },
+      // Follow-ups (ADR 0020): the lists of work already started, with one Start button.
+      {
+        path: 'follow-ups',
+        title: 'Follow-ups · Leadzaro',
+        data: { view: 'follow-ups' },
+        loadComponent: () => import('./features/my-work/my-work.component').then((m) => m.MyWorkComponent),
+      },
       // Today was folded into My Work; old links keep working.
       { path: 'today', pathMatch: 'full', redirectTo: 'my-work' },
       // Qualifying (ADR 0016): a session that goes through businesses one at a time.
@@ -106,7 +113,7 @@ export const routes: Routes = [
       },
       {
         path: 'leads',
-        title: 'Leads · Leadzaro',
+        title: 'Businesses · Leadzaro',
         loadComponent: () => import('./features/sales/leads/leads.component').then((m) => m.LeadsComponent),
       },
       {
@@ -202,13 +209,13 @@ export const routes: Routes = [
       },
       {
         path: 'outreach',
-        title: 'Inbox · Leadzaro',
+        title: 'Replies · Leadzaro',
         loadComponent: () => import('./features/sales/outreach/outreach-page.component').then((m) => m.OutreachPageComponent),
       },
       {
         // V2 Phase 3: ready businesses one at a time (the server enforces outreach.create).
         path: 'session',
-        title: 'Outreach · Leadzaro',
+        title: 'Reach out · Leadzaro',
         loadComponent: () => import('./features/sales/session/outreach-session.component').then((m) => m.OutreachSessionComponent),
       },
       {

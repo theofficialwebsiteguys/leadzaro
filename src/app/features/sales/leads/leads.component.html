@@ -1,13 +1,13 @@
 <div class="page leads">
   <header class="page-header">
     <div>
-      <h1>Leads</h1>
-      <p>Every business you’re working, from first contact to paid client.</p>
+      <h1>Businesses</h1>
+      <p>Every business in Leadzaro, from first contact to paid client. Look one up, or add one by hand.</p>
     </div>
     <div class="head-actions">
       @if (canMerge()) { <button class="btn btn-ghost btn-sm" (click)="openDupes()">Review duplicates</button> }
-      <a routerLink="/app/search" class="btn btn-outline"><lz-icon name="search" [size]="15" /> Find leads</a>
-      <button class="btn btn-primary" (click)="openAdd()"><lz-icon name="plus" [size]="15" /> Add lead</button>
+      <a routerLink="/app/search" class="btn btn-outline"><lz-icon name="search" [size]="15" /> Find businesses</a>
+      <button class="btn btn-primary" (click)="openAdd()"><lz-icon name="plus" [size]="15" /> Add a business</button>
     </div>
   </header>
 

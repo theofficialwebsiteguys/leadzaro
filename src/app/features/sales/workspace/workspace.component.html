@@ -10,7 +10,7 @@
     </div>
   }
 
-  <div class="record-top"><a routerLink="/app/leads" class="back-link">← Leads</a> <a class="step-link" [routerLink]="['/app/work', id]">Step-by-step view →</a></div>
+  <div class="record-top"><a routerLink="/app/leads" class="back-link">← Businesses</a> <a class="step-link" [routerLink]="['/app/work', id]">Guided view →</a></div>
 
   @let w = ws();
   @if (loading() && !w) {

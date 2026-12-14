@@ -3,7 +3,7 @@
   <div class="page-header">
     <div>
       <h1>Find businesses</h1>
-      <p>Pick business types and an area, then save the ones worth emailing. Nothing is saved or sent automatically.</p>
+      <p>Pick a type of business and an area, then save the ones worth contacting. Leadzaro researches each one and writes the first message — then they appear in <strong>Reach out</strong>.</p>
     </div>
     @if (demoMode()) {
       <div class="demo-banner"><lz-icon name="zap" [size]="14" /> Demo mode — sample data, no Google charges</div>
@@ -208,6 +208,7 @@
           @if (bulkBusy() === 'email') { <span class="spinner spinner-sm"></span> Checking… } @else { <lz-icon name="mail" [size]="14" /> Find emails }
         </button>
         @if (bulkNotice()) { <span class="text-sm bulk-notice" role="status">{{ bulkNotice() }}</span> }
+        @if (savedCount()) { <a routerLink="/app/session" class="btn btn-outline btn-sm next-step">Next: reach out <lz-icon name="arrow-right" [size]="14" /></a> }
       </div>
 
       <div class="card results-card">

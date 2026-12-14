@@ -663,6 +663,18 @@ User feedback: the AI wasn't visible, the session page had too much information,
 - [x] **Inbox:** the channel status strip is replaced by a warning shown only when Gmail isn't connected. Facebook and Instagram messages are named in the thread summaries.
 - [x] **Admin sidebar:** daily pages first; All leads / Team work / Dashboard / Reports / Domains are under "Manage".
 
+### Task-first UI (2026-12-14, ADR 0020)
+
+User feedback: unclear where to go, too many decisions, and a heavy feel. The changes are UI only.
+
+- [x] **Sidebar = the workflow.** The steps are numbered with live counts: 1 Find businesses · 2 Reach out · 3 Replies · 4 Follow-ups. Then Records (Businesses, Clients, Numbers) and Manage (admins only). Outreach and admin share one menu.
+- [x] **Today = "Up next" plus the day's lanes** in priority order: replies → follow-ups → reach out → approvals → find more. Each lane has one button.
+- [x] **Follow-ups page** (`/app/follow-ups`) holds the detailed lists (overdue, today, payments, meetings, closing, gone quiet) and one Start button.
+- [x] **Replies run one at a time.** The first waiting reply opens with an AI suggestion; after sending, the next one opens ("Reply 2 of 5").
+- [x] **Reach out** has a progress bar. Find points on to Reach out after saving.
+- [x] **New visual system:** light, neutral, one accent; quiet secondary buttons; shared `.lane` and `.runbar` patterns.
+- [x] "Leads" renamed to **Businesses**, and page titles match the steps.
+
 ### Phase 6 — Optional (only if the data justifies it)
 - [ ] Playwright rendering · paid verification at discovery · Meta inbound sync · Gmail Pub/Sub · website previews · separate sending domain
 
