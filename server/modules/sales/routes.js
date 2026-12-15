@@ -134,6 +134,7 @@ const sessionAccess = requirePermission('outreach.create');
 router.get('/session', sessionAccess, handle((ctx) => session.status(ctx)));
 router.post('/session/next', sessionAccess, handle((ctx, req) => session.next(ctx, req.body || {})));
 router.post('/session/:id/release', sessionAccess, handle((ctx, req) => session.release(ctx, req.params.id)));
+router.post('/session/:id/back-to-outreach', sessionAccess, handle((ctx, req) => session.backToOutreach(ctx, req.params.id)));
 router.post('/session/:id/needs-research', sessionAccess, handle((ctx, req) => session.needsResearch(ctx, req.params.id, req.body || {})));
 
 // Inbox (V2 Phase 4): check my own mailbox for replies now; a suggested answer to the latest reply.

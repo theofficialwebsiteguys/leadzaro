@@ -529,3 +529,18 @@
 .checking { display: inline-flex; align-items: center; gap: 6px; font-size: .75rem; color: var(--text-muted); }
 .link-btn { border: none; background: none; color: var(--primary-dark); cursor: pointer; padding: 0 4px; font: inherit; font-size: .75rem; &:hover { text-decoration: underline; } }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+// One path to Reach out (ADR 0021): progress of businesses added here, and each row's state.
+.flow-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-bottom: 12px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); font-size: .875rem;
+  .fs-item { display: inline-flex; align-items: center; gap: 6px; }
+  .fs-ok { color: var(--success-text); } .fs-warn { color: var(--warning-text); }
+  .fs-hint { color: var(--text-muted); font-size: .8125rem; }
+  .fs-go { margin-left: auto; } }
+.flow-state { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px; font-size: .75rem; font-weight: 600; white-space: nowrap; background: var(--border-light); color: var(--text-secondary);
+  &.st-ready { background: var(--success-bg); color: var(--success-text); }
+  &.st-needs_contact, &.st-sent_back { background: var(--warning-bg); color: var(--warning-text); } }
+.fix-row td { background: var(--bg); }
+.fix { max-width: 640px; display: grid; gap: 8px; padding: 4px 0;
+  .fix-title { margin: 0; font-weight: 600; } p { margin: 0; }
+  .fix-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .fix-msg { color: var(--text-secondary); } }

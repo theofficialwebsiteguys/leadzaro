@@ -2,7 +2,7 @@
   <header class="page-header">
     <div>
       <h1>Businesses</h1>
-      <p>Every business in Leadzaro, from first contact to paid client. Look one up, or add one by hand.</p>
+      <p>Every business in Leadzaro, from first contact to paid client. Look one up, see what’s ready to reach out to, or add one by hand.</p>
     </div>
     <div class="head-actions">
       @if (canMerge()) { <button class="btn btn-ghost btn-sm" (click)="openDupes()">Review duplicates</button> }
@@ -42,9 +42,13 @@
       <option value="none">No next step</option>
       <option value="stalled">Stalled (no recent activity)</option>
     </select>
-    <select class="form-select" [(ngModel)]="filters.contact" (ngModelChange)="apply({})" aria-label="Contact info">
-      <option value="">Any contact info</option>
-      <option value="missing_email">Missing email</option>
+    <select class="form-select" [(ngModel)]="filters.contact" (ngModelChange)="apply({})" aria-label="Outreach status">
+      <option value="">Any outreach status</option>
+      <option value="ready">Ready to reach out</option>
+      <option value="needs_contact">Needs a contact</option>
+      <option value="researching">Researching</option>
+      <option value="contacted">Contacted</option>
+      <option value="missing_email">No email yet</option>
     </select>
     <select class="form-select" [(ngModel)]="filters.view" (ngModelChange)="apply({})" aria-label="Show">
       <option value="active">Active</option>
@@ -135,6 +139,8 @@
                   @else if (row.nextActionAt) {
                     <span [class.overdue]="isOverdue(row.nextActionAt)">{{ nextActionLabel(row.nextActionType) }} · {{ row.nextActionAt | relativeDay }}</span>
                     @if (row.nextActionNote) { <small>{{ row.nextActionNote }}</small> }
+                  } @else if (row.outreach && (row.outreach.state === 'ready' || row.outreach.state === 'researching' || row.outreach.state === 'needs_contact' || row.outreach.state === 'sent_back')) {
+                    <span [class]="'outreach-chip oc-' + row.outreach.state">{{ row.outreach.label }}</span>
                   } @else if (row.stage !== 'won' && row.stage !== 'lost') { <span class="tag tag-warning">No next step</span> }
                   @else { <span class="text-muted">—</span> }
                 </td>

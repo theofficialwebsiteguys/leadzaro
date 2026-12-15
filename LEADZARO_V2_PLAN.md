@@ -572,7 +572,14 @@ The `lead-search.component.scss` budget warning (39 bytes) comes from a file unc
 - [ ] *Deferred (lean scope, 2026-12-14):* stored `outreachState` field. The derived `lifecycleOf()` plus the session's own rules (no outbound activity yet, has a reachable contact point) cover it for now. Revisit with Phase 4, when replies change the state.
 - [x] *Done 2026-12-14:* ⌘K / Ctrl K quick find (and "Find a business" at the top of the sidebar): name, town, category, phone or email; arrow keys + Enter open the business. Uses the business list endpoint, so `leads.read` applies server-side.
 - [ ] *Deferred:* Business drawer. The existing lead page (`/app/leads/:id`) is the business view, linked from the session.
-- [ ] *Deferred:* Review queue replacing the 5-step qualify flow. The qualify flow still works; research is automatic now, so the session only needs a confirmed contact point.
+- [x] *Done 2026-12-15 (ADR 0021), in place of the Review queue:* one path from Find to Reach out.
+  - "Add to outreach" (one row or many) starts research. Each row shows Researching → Ready (with the ways to reach) or Needs a contact.
+  - Needs a contact gets an inline paste-anything box, plus "Not a fit".
+  - A strip counts the states and links to Start reaching out.
+  - The Businesses list filters by the same states. Reach out's empty state links to the ones that need a contact.
+  - A business sent back from Reach out returns with "Back to Reach out" once it has a contact.
+  - The separate Research mode is now only for people who don't reach out. Their 5-step qualify flow is unchanged.
+  - `outreachPath.test.js`: 9 tests.
 
 **Phase 3 completion note (2026-12-14, lean).**
 

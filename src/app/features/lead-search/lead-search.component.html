@@ -3,7 +3,7 @@
   <div class="page-header">
     <div>
       <h1>Find businesses</h1>
-      <p>Pick a type of business and an area, then save the ones worth contacting. Leadzaro researches each one and writes the first message — then they appear in <strong>Reach out</strong>.</p>
+      <p>Pick a type of business and an area, then add the good ones to outreach. Leadzaro researches each one on its own — how to reach them and what to offer — and they appear in <strong>Reach out</strong> ready to contact.</p>
     </div>
     @if (demoMode()) {
       <div class="demo-banner"><lz-icon name="zap" [size]="14" /> Demo mode — sample data, no Google charges</div>
@@ -147,9 +147,9 @@
     <div class="workflow-guide">
       <div class="wg-step"><div class="wg-num">1</div><div class="wg-text"><strong>Find businesses</strong><p>Pick types and an area, or a quick start</p></div></div>
       <div class="wg-arrow">→</div>
-      <div class="wg-step"><div class="wg-num">2</div><div class="wg-text"><strong>Save the promising ones</strong><p>Leadzaro starts looking for their email</p></div></div>
+      <div class="wg-step"><div class="wg-num">2</div><div class="wg-text"><strong>Add them to outreach</strong><p>Research runs on its own: contacts, website, what to offer</p></div></div>
       <div class="wg-arrow">→</div>
-      <div class="wg-step"><div class="wg-num">3</div><div class="wg-text"><strong>Draft a personal email</strong><p>Review it, then send from the lead</p></div></div>
+      <div class="wg-step"><div class="wg-num">3</div><div class="wg-text"><strong>Reach out</strong><p>One at a time, with the research and first message ready</p></div></div>
     </div>
   } @else if (results()) {
     @let r = results()!;
@@ -202,14 +202,22 @@
         <label class="check"><input type="checkbox" [checked]="allSelected()" (change)="toggleAll()" [disabled]="!selectable().length" /> Select all</label>
         <span class="text-sm text-muted">{{ selectedCount() }} selected</span>
         <button type="button" class="btn btn-primary btn-sm" [disabled]="!selectedCount() || !!bulkBusy()" (click)="saveSelected()">
-          @if (bulkBusy() === 'save') { <span class="spinner spinner-sm"></span> Saving… } @else { <lz-icon name="plus" [size]="14" /> Save selected }
-        </button>
-        <button type="button" class="btn btn-outline btn-sm" [disabled]="!selectedCount() || !!bulkBusy()" (click)="findEmailsForSelected()" title="Researches each selected business: their website, then a web search for what’s missing">
-          @if (bulkBusy() === 'email') { <span class="spinner spinner-sm"></span> Checking… } @else { <lz-icon name="mail" [size]="14" /> Find emails }
+          @if (bulkBusy() === 'save') { <span class="spinner spinner-sm"></span> Adding… } @else { <lz-icon name="plus" [size]="14" /> Add {{ selectedCount() || '' }} to outreach }
         </button>
         @if (bulkNotice()) { <span class="text-sm bulk-notice" role="status">{{ bulkNotice() }}</span> }
-        @if (savedCount()) { <a routerLink="/app/session" class="btn btn-outline btn-sm next-step">Next: reach out <lz-icon name="arrow-right" [size]="14" /></a> }
       </div>
+
+      @if (added().total) {
+        @let a = added();
+        <div class="flow-strip" role="status" aria-live="polite">
+          <span class="fs-total"><strong>{{ a.total }}</strong> added to outreach</span>
+          @if (a.researching) { <span class="fs-item"><span class="spinner spinner-sm"></span> {{ a.researching }} researching</span> }
+          @if (a.ready) { <span class="fs-item fs-ok"><lz-icon name="check" [size]="13" /> {{ a.ready }} ready</span> }
+          @if (a.needs) { <span class="fs-item fs-warn">{{ a.needs }} need{{ a.needs === 1 ? 's' : '' }} a contact — use “Add contact” on the row</span> }
+          @if (a.ready) { <a routerLink="/app/session" class="btn btn-primary btn-sm fs-go">Start reaching out <lz-icon name="arrow-right" [size]="14" /></a> }
+          @else if (a.researching) { <span class="fs-hint">Research usually takes under a minute.</span> }
+        </div>
+      }
 
       <div class="card results-card">
         <div class="table-wrap">
@@ -276,12 +284,9 @@
                         @if (c.sourceUrl) { <a class="source-note" [href]="c.sourceUrl" target="_blank" rel="noopener" title="Where it was found">source ↗</a> }
                       } @else {
                         <span [class]="'tag ' + discoveryTones[c.status]" [title]="c.summary || ''">{{ discoveryLabels[c.status] }}</span>
-                        @if (!saved && c.status === 'failed') { <button type="button" class="link-btn small" (click)="findEmail(lead, true)">Retry</button> }
                       }
-                    } @else if (discoveryFailed(lead)) {
-                      <span class="tag tag-danger">Couldn’t check</span> <button type="button" class="link-btn small" (click)="findEmail(lead, true)">Retry</button>
                     } @else {
-                      <button type="button" class="btn btn-ghost btn-sm" (click)="findEmail(lead)" [title]="lead.website && !isSocial(lead) ? 'Reads their website, then searches for what’s missing' : 'Searches the web for their email and social profiles'"><lz-icon name="mail" [size]="12" /> Research</button>
+                      <span class="text-muted text-xs" title="Adding a business to outreach researches it: their website, then a web search for what’s missing">Found when added</span>
                     }
                   </td>
 
@@ -296,13 +301,25 @@
 
                   <td class="col-actions">
                     <div class="row-actions">
-                      @if (saved) {
+                      @if (outreachOf(lead); as st) {
+                        <span [class]="'flow-state st-' + st.state" [title]="st.label">
+                          @switch (st.state) {
+                            @case ('researching') { <span class="spinner spinner-sm"></span> Researching… }
+                            @case ('ready') { <lz-icon name="check" [size]="13" /> Ready · {{ waysLabel(st.ways) }} }
+                            @default { {{ st.label }} }
+                          }
+                        </span>
+                        @if (st.state === 'needs_contact' || st.state === 'sent_back') {
+                          <button type="button" class="btn btn-sm btn-outline action-btn" (click)="openFix(lead)" [attr.aria-expanded]="fixOpen() === lead.id">Add contact</button>
+                        }
+                        <button type="button" class="link-btn small" (click)="openLead(lead)">View</button>
+                      } @else if (saved) {
                         <button class="btn btn-sm action-btn" [class.btn-primary]="inQualification(lead)" [class.btn-outline]="!inQualification(lead)" (click)="openLead(lead)"><lz-icon name="arrow-right" [size]="14" /> {{ inQualification(lead) ? 'Qualify' : 'Open' }}</button>
                       } @else if (needsReview()[lead.id]) {
                         <button class="btn btn-sm btn-outline action-btn" (click)="openReview(lead)">Review match</button>
                       } @else {
                         <button class="btn btn-sm btn-primary action-btn" [disabled]="saving().has(lead.id)" (click)="saveLead(lead)">
-                          @if (saving().has(lead.id)) { <span class="spinner spinner-sm"></span> } @else { <lz-icon name="plus" [size]="14" /> Save }
+                          @if (saving().has(lead.id)) { <span class="spinner spinner-sm"></span> } @else { <lz-icon name="plus" [size]="14" /> Add to outreach }
                         </button>
                         @if (lead.source === 'google') { <button type="button" class="link-btn small" (click)="dismiss(lead)" [title]="lead.seen?.status === 'dismissed' ? 'Bring it back' : 'Hide it from later searches'">{{ lead.seen?.status === 'dismissed' ? 'Undo not a fit' : 'Not a fit' }}</button> }
                       }
@@ -310,6 +327,25 @@
                     @if (saveErrors()[lead.id]) { <div class="text-xs save-error">{{ saveErrors()[lead.id] }}</div> }
                   </td>
                 </tr>
+                @if (fixOpen() === lead.id) {
+                  <tr class="fix-row">
+                    <td colspan="6">
+                      <div class="fix">
+                        <p class="fix-title">Research couldn’t find a way to reach {{ lead.name }}.</p>
+                        <p class="text-sm text-muted">Look them up on <a [href]="facebookSearchUrl(lead.name, lead.city)" target="_blank" rel="noopener">Facebook ↗</a> or Google (the G beside the name), then paste what you find: an email, their page address, or their whole About section. Leadzaro keeps the parts it can use.</p>
+                        <textarea class="form-control" rows="3" [ngModel]="fixText()" (ngModelChange)="fixText.set($event)" [attr.aria-label]="'Contact details for ' + lead.name" placeholder="e.g. hello@theirshop.com or facebook.com/theirpage"></textarea>
+                        <div class="fix-actions">
+                          <button type="button" class="btn btn-primary btn-sm" [disabled]="!fixText().trim() || fixBusy()" (click)="saveFix(lead)">
+                            @if (fixBusy()) { <span class="spinner spinner-sm"></span> } Save and add to Reach out
+                          </button>
+                          <button type="button" class="btn btn-ghost btn-sm" [disabled]="fixBusy()" (click)="notFitAdded(lead)">Not a fit</button>
+                          <button type="button" class="btn btn-ghost btn-sm" (click)="fixOpen.set(null)">Later</button>
+                          @if (fixMsg()) { <span class="text-sm fix-msg" role="status">{{ fixMsg() }}</span> }
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                }
                 @if (expandedId() === lead.id) {
                   <tr class="detail-row">
                     <td colspan="6">

@@ -72,8 +72,15 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
       } @else if (empty()) {
         <section class="card blank">
           <h2>Nothing ready right now</h2>
-          <p>Every business with a way to reach it has been contacted or is waiting on research.</p>
-          <div class="row"><a routerLink="/app/search" class="btn btn-primary"><lz-icon name="search" [size]="16" /> Find more businesses</a><a routerLink="/app/my-work" class="btn btn-ghost">Back to Today</a></div>
+          <p>Every business with a way to reach it has been contacted or is still being researched.</p>
+          @if (needsContact()) {
+            <p class="needs-contact">{{ needsContact() }} business{{ needsContact() === 1 ? '' : 'es' }} you added need{{ needsContact() === 1 ? 's' : '' }} a way to reach them. Add an email or page and {{ needsContact() === 1 ? 'it comes' : 'they come' }} straight back here.</p>
+          }
+          <div class="row">
+            @if (needsContact()) { <a routerLink="/app/leads" [queryParams]="{ contact: 'needs_contact', owner: 'me' }" class="btn btn-primary">Add contacts ({{ needsContact() }})</a> }
+            <a routerLink="/app/search" class="btn" [class.btn-primary]="!needsContact()" [class.btn-outline]="needsContact()"><lz-icon name="search" [size]="16" /> Find more businesses</a>
+            <a routerLink="/app/my-work" class="btn btn-ghost">Back to Today</a>
+          </div>
         </section>
       } @else if (!ws()) {
         <div class="loading-state"><div class="spinner"></div></div>
@@ -264,6 +271,8 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
   readonly sentCount = signal(0);
   /** Cold emails in the last 24 h against the per-mailbox limit (server enforces it). */
   readonly pace = signal<{ sent: number; limit: number } | null>(null);
+  /** Added businesses research couldn't find a way to reach: shown when the queue runs out (ADR 0021). */
+  readonly needsContact = signal(0);
   readonly busy = signal(false);
   readonly empty = signal(false);
   readonly error = signal('');
@@ -303,7 +312,10 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
 
   loadPace(): void {
     this.sales.sessionStatus().subscribe({
-      next: (s) => { if (typeof s.emailLimit === 'number') this.pace.set({ sent: s.emailsSent ?? 0, limit: s.emailLimit }); },
+      next: (s) => {
+        if (typeof s.emailLimit === 'number') this.pace.set({ sent: s.emailsSent ?? 0, limit: s.emailLimit });
+        this.needsContact.set(s.needsContact ?? 0);
+      },
       error: () => undefined,
     });
   }
@@ -331,7 +343,7 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
     this.sales.sessionNext(this.skipped).subscribe({
       next: (res) => {
         this.remaining.set(res.remaining);
-        if (!res.opportunityId) { this.reset(null); this.empty.set(true); this.busy.set(false); return; }
+        if (!res.opportunityId) { this.reset(null); this.empty.set(true); this.loadPace(); this.busy.set(false); return; }
         this.open(res.opportunityId);
       },
       error: (e) => this.fail(e),
@@ -349,7 +361,7 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
     }
     const left = this.dueItems.filter((i) => !this.skipped.includes(i.opportunityId) && !this.done.has(i.opportunityId));
     this.remaining.set(Math.max(0, left.length - 1));
-    if (!left.length) { this.remaining.set(0); this.reset(null); this.empty.set(true); this.busy.set(false); return; }
+    if (!left.length) { this.remaining.set(0); this.reset(null); this.empty.set(true); this.loadPace(); this.busy.set(false); return; }
     this.open(left[0].opportunityId);
   }
 

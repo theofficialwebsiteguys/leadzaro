@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import {
   BillingSummary, Brand, CatalogProduct, Channels, ContactPoint, ContactResearch, Conversation, ConversationCounts, DraftAdjust, FollowUpDraft, EmailDraft,
-  FindingsResponse, FunnelReport, Handoff, HandoffData, IntroDraft, KickoffAdmin, KickoffWorkStatus, LeadList, LeadNote, MessageTemplate, PastedItem,
+  FindingsResponse, FunnelReport, Handoff, HandoffData, IntroDraft, KickoffAdmin, KickoffWorkStatus, LeadList, LeadNote, MessageTemplate, OutreachState, PastedItem,
   PaymentRequest, Qualification, QueueItem, RenderedMessage, ResearchRunSummary, SalesPayment, SalesReport, SavedSearch, SessionNext,
   StripeClientMatches, StripeCustomer, StripeCustomerLink, StripeStatus, TodayData, UserRef, Workspace,
 } from '../models/sales.model';
@@ -71,7 +71,8 @@ export class SalesService {
   setDoNotContact(id: string, doNotContact: boolean, reason?: string) { return this.send<Workspace>('put', `/leads/${id}/do-not-contact`, { doNotContact, reason }); }
   logOutcome(id: string, body: unknown) { return this.send<Workspace>('post', `/leads/${id}/outcomes`, body); }
   // Outreach session (V2 Phase 3)
-  sessionStatus() { return this.get<{ ready: number; capped: boolean; emailsSent?: number; emailLimit?: number }>('/session'); }
+  sessionStatus() { return this.get<{ ready: number; capped: boolean; emailsSent?: number; emailLimit?: number; needsContact?: number }>('/session'); }
+  backToOutreach(id: string) { return this.send<{ ok: boolean; outreach?: OutreachState }>('post', `/session/${id}/back-to-outreach`); }
   sessionNext(skip: string[] = []) { return this.send<SessionNext>('post', '/session/next', { skip }); }
   sessionRelease(id: string) { return this.send<{ released: boolean }>('post', `/session/${id}/release`); }
   // Inbox (V2 Phase 4)

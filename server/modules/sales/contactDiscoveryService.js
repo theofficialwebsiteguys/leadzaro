@@ -450,7 +450,10 @@ async function statusForLeads(ctx, ids) {
     attributes: ['id', 'organizationId'],
     include: [{ model: Organization, as: 'organization', attributes: ['id', 'email', 'website', 'facebookUrl', 'emailDiscovery', 'detailsSource'] }],
   });
-  return Object.fromEntries(opportunities.filter((o) => o.organization).map((o) => [o.id, present(o.organization)]));
+  // Where each one stands on the way to Reach out (ADR 0021), so Find can show it.
+  // eslint-disable-next-line global-require
+  const states = await require('./sessionService').outreachStates(ctx, opportunities.map((o) => o.id));
+  return Object.fromEntries(opportunities.filter((o) => o.organization).map((o) => [o.id, { ...present(o.organization), outreach: states[o.id] || null }]));
 }
 
 /**

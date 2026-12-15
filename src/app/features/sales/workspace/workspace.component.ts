@@ -326,6 +326,17 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     document.getElementById('contact-research')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
+  /** A business Reach out sent back for research goes back in the queue once it has a way to reach it (ADR 0021). */
+  backToOutreach(): void {
+    const id = this.ws()?.opportunity.id;
+    if (!id) return;
+    this.error.set('');
+    this.sales.backToOutreach(id).subscribe({
+      next: () => { this.notice.set('Back in Reach out.'); this.load(); },
+      error: (e) => { this.error.set(e.error?.message || 'Couldn’t put it back in Reach out.'); this.showResearch(); },
+    });
+  }
+
   logOutcome(channel = 'call'): void {
     this.outcomeDialog.set({ channel, activityId: null });
   }
@@ -350,6 +361,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
       case 'edit_business': this.setTab('details'); this.startEditBusiness(); return;
       case 'find_email': this.showResearch(); return;
       case 'qualify': this.router.navigate(['/app/qualify', w.opportunity.id]); return;
+      case 'back_to_outreach': this.backToOutreach(); return;
       case 'submit_closing': this.router.navigate(['/app/work', w.opportunity.id]); return;
       case 'intro_email': if (this.email()) this.composeIntro(); else this.showResearch(); return;
       default: break;

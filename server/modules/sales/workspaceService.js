@@ -91,7 +91,7 @@ function when(date, now = Date.now()) {
  * facts — never a score.
  */
 function recommend({
-  opportunity, business, contacts, activities, requests, handoff, hasSale,
+  opportunity, business, contacts, activities, requests, handoff, hasSale, canReachOut = false,
 }) {
   const methods = contactMethods(business, contacts);
   const outbound = activities.filter((a) => a.direction === 'outbound');
@@ -114,6 +114,18 @@ function recommend({
     why, ask, action: null, tip: null, ...rec,
   });
 
+  // Sent back from Reach out (ADR 0021): whoever reaches out finishes the research here.
+  if (opportunity.qualificationStatus === 'needs_research' && canReachOut) {
+    return result({
+      key: 'sent_back',
+      label: 'Needs a way to reach them',
+      detail: 'Sent back from Reach out. Add their email, Facebook or Instagram page, or contact form below, then put it back in the queue.',
+      tone: 'warning',
+      why: [],
+      ask: [],
+      action: { type: 'back_to_outreach', label: 'Back to Reach out' },
+    });
+  }
   if (IN_QUALIFICATION.includes(opportunity.qualificationStatus)) {
     return result({
       key: 'in_qualification',
@@ -614,7 +626,7 @@ async function getWorkspace(ctx, opportunityId) {
     stripe: stripeCustomer,
     clientId: organization.type === 'client' ? organization.id : null,
     recommendation: recommend({
-      opportunity, business, contacts, activities: presentedActivities, requests, handoff, hasSale,
+      opportunity, business, contacts, activities: presentedActivities, requests, handoff, hasSale, canReachOut: ctx.can('outreach.create'),
     }),
     channels: await channels.channelStatus(ctx),
     outreach: await introEmail.outreachContext(ctx, opportunity, organization),

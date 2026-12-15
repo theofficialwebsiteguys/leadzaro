@@ -149,6 +149,11 @@ export class LeadsComponent implements OnInit {
     // Rows open the step-by-step view; the full record is one click from there (ADR 0016).
     // "Back" returns to this list with the same filters (ADR 0017).
     this.origin.remember('leads', this.router.url);
+    // One with no way to reach it yet opens the business page, where its contacts are added (ADR 0021).
+    if (row.outreach?.state === 'needs_contact' || row.outreach?.state === 'sent_back') {
+      this.router.navigate(['/app/leads', row.opportunityId]);
+      return;
+    }
     this.router.navigate(['/app/work', row.opportunityId], { queryParams: { from: 'leads' } });
   }
 

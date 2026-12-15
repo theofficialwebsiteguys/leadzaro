@@ -85,3 +85,8 @@
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 .stall-note { font-size: .7rem; color: var(--warning-text); margin-top: 3px; }
+
+// Where a business stands on the way to Reach out (ADR 0021).
+.outreach-chip { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .75rem; font-weight: 600; background: var(--border-light); color: var(--text-secondary);
+  &.oc-ready { background: var(--success-bg); color: var(--success-text); }
+  &.oc-needs_contact, &.oc-sent_back { background: var(--warning-bg); color: var(--warning-text); } }

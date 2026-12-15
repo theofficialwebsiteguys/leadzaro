@@ -23,7 +23,9 @@ export class WorkModeService {
     const has = (k: string) => this.org.hasPermission(k);
     const roles: WorkRole[] = [];
     if (has('outreach.send')) roles.push('sales');
-    if (has('qualification.work')) roles.push('qualifier');
+    // Someone who reaches out does their own research in Find (ADR 0021): the
+    // separate qualifying mode is only for people who research and hand off.
+    if (has('qualification.work') && !has('outreach.send')) roles.push('qualifier');
     if (has('clients.onboard')) roles.push('client_manager');
     if (has('sales.approve_close') || has('team.review_work')) roles.push('admin');
     return roles;

@@ -10,6 +10,10 @@ const {
 const { dayBounds } = require('./todayService');
 const { effectiveOffset } = require('../../core/workspace/timezone');
 const contactDiscovery = require('./contactDiscoveryService');
+const session = require('./sessionService');
+
+// Where a business stands on the way to Reach out (ADR 0021); "missing_email" is the older filter.
+const OUTREACH_FILTERS = ['ready', 'needs_contact', 'researching', 'contacted'];
 
 /**
  * The Leads list and pipeline board (ADR 0011): one row per deal with
@@ -39,8 +43,13 @@ async function listLeads(ctx, query = {}) {
   if (query.due === 'reply') where.replyNeededSince = { [Op.ne]: null };
   if (query.due === 'stalled') where[Op.and] = [sequelize.literal(stalledSql('Opportunity'))];
   if (query.includeTest !== 'true') where.isTest = false;
-  // Leads still being qualified live in the qualification workspace, not the sales list (ADR 0016).
-  where[Op.and] = [...(where[Op.and] || []), inSalesWhere()];
+  // Leads still being qualified live in the qualification workspace, not the sales list (ADR 0016) —
+  // except ones Reach out sent back for research, which wait under "Needs a contact" (ADR 0021).
+  const outreachFilter = OUTREACH_FILTERS.includes(query.contact) ? query.contact : null;
+  where[Op.and] = [...(where[Op.and] || []), outreachFilter === 'needs_contact'
+    ? { [Op.or]: [inSalesWhere(), { qualificationStatus: 'needs_research' }] }
+    : inSalesWhere()];
+  if (outreachFilter) where[Op.and].push(sequelize.literal(session.outreachSql('Opportunity', 'organization')[outreachFilter]));
   // Leads still waiting on contact research (ADR 0014): no business or contact email.
   if (query.contact === 'missing_email') {
     where[Op.and] = [...(where[Op.and] || []), sequelize.literal(`"organization"."email" IS NULL AND NOT EXISTS (SELECT 1 FROM "Contacts" c WHERE c."organizationId" = "Opportunity"."organizationId" AND c.email IS NOT NULL AND c."archivedAt" IS NULL AND c."deletedAt" IS NULL)`)];
@@ -90,6 +99,7 @@ async function listLeads(ctx, query = {}) {
     }) : [],
   ]);
 
+  const states = await session.outreachStates(ctx, ids);
   const items = rows.map((o) => {
     const request = requests.find((r) => r.opportunityId === o.id);
     const contacts = contactCounts.filter((c) => c.organizationId === o.organizationId);
@@ -123,6 +133,7 @@ async function listLeads(ctx, query = {}) {
       emailStatus: o.organization ? contactDiscovery.present(o.organization).status : null,
       paymentStatus: request?.status || null,
       stall: stallInfo(o),
+      outreach: states[o.id] || null,
     };
   });
   return {

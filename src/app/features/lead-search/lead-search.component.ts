@@ -4,9 +4,11 @@ import { Router, RouterLink } from '@angular/router';
 import { OrganizationContextService } from '../../core/services/organization-context.service';
 import { Lead, LeadSearchResult, PlaceDetails, SearchCategory, SearchOptions, SearchPreset, SearchTerritory } from '../../core/models/lead.model';
 import { LeadService } from '../../core/services/lead.service';
-import { SalesService } from '../../core/services/sales.service';
+import { SalesService, actionKey } from '../../core/services/sales.service';
 import { SettingsService } from '../../core/services/settings.service';
-import { ContactResearch, DISCOVERY_LABELS, DISCOVERY_TONES, DiscoveryStatus, PossibleDuplicate, SavedSearch, facebookSearchUrl } from '../../core/models/sales.model';
+import { ContactResearch, DISCOVERY_LABELS, DISCOVERY_TONES, DiscoveryStatus, OutreachState, PossibleDuplicate, SavedSearch, facebookSearchUrl } from '../../core/models/sales.model';
+
+const WAY_LABELS: Record<string, string> = { email: 'Email', facebook: 'Facebook', instagram: 'Instagram', contact_form: 'Contact form' };
 import { IconComponent } from '../../shared/icon/icon.component';
 import { GoogleSearchComponent } from '../../shared/google-search/google-search.component';
 import { DialogComponent } from '../../shared/dialog/dialog.component';
@@ -82,8 +84,27 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
   readonly review = signal<{ lead: Lead; duplicates: PossibleDuplicate[] } | null>(null);
   readonly saving = signal<Set<string>>(new Set());
   readonly saveErrors = signal<Record<string, string>>({});
-  readonly bulkBusy = signal<'save' | 'email' | null>(null);
+  readonly bulkBusy = signal<'save' | null>(null);
   readonly bulkNotice = signal('');
+  /** The inline "add a way to reach them" box for an added business research couldn't reach (ADR 0021). */
+  readonly fixOpen = signal<string | null>(null);
+  readonly fixText = signal('');
+  readonly fixBusy = signal(false);
+  readonly fixMsg = signal('');
+
+  /** Businesses added from these results, by where they stand on the way to Reach out. */
+  readonly added = computed(() => {
+    const out = { total: 0, researching: 0, ready: 0, needs: 0 };
+    for (const lead of this.items()) {
+      const st = this.outreachOf(lead);
+      if (!st) continue;
+      out.total += 1;
+      if (st.state === 'researching') out.researching += 1;
+      else if (st.state === 'ready') out.ready += 1;
+      else if (st.state === 'needs_contact' || st.state === 'sent_back') out.needs += 1;
+    }
+    return out;
+  });
 
   readonly expandedId = signal<string | null>(null);
   readonly details = signal<Record<string, PlaceDetails | 'loading' | 'error'>>({});
@@ -478,10 +499,10 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
     const counts = { saved: 0, review: 0, failed: 0 };
     for (const lead of leads) counts[await this.saveLead(lead, {}, true)] += 1;
     this.bulkBusy.set(null);
-    const parts = [`Saved ${counts.saved}`];
+    const parts = [`Added ${counts.saved} to outreach`];
     if (counts.review) parts.push(`${counts.review} may already be in Leadzaro — review them in the list`);
     if (counts.failed) parts.push(`${counts.failed} couldn’t be saved`);
-    this.bulkNotice.set(`${parts.join(' · ')}. Email checks run in the background for saved leads.`);
+    this.bulkNotice.set(`${parts.join(' · ')}.`);
   }
 
   openReview(lead: Lead): void {
@@ -493,6 +514,72 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
     const id = this.opportunityFor()[lead.id];
     if (!id) return;
     this.router.navigate([this.inQualification(lead) ? '/app/qualify' : '/app/leads', id]);
+  }
+
+  // ---------------------------------------------------------------- the one path to Reach out (ADR 0021)
+
+  /** Where an added business stands: researching → ready, or needs a contact. Null for rows not added here. */
+  outreachOf(lead: Lead): OutreachState | null {
+    if (!this.opportunityFor()[lead.id] || !(lead.id in this.savedContact())) return null;
+    const c = this.savedContact()[lead.id];
+    if (c?.outreach) return c.outreach;
+    return { state: 'researching', label: 'Researching…', ways: [] };
+  }
+
+  waysLabel(ways: string[]): string {
+    return ways.map((w) => WAY_LABELS[w] ?? w).join(' · ');
+  }
+
+  openFix(lead: Lead): void {
+    this.fixOpen.set(this.fixOpen() === lead.id ? null : lead.id);
+    this.fixText.set('');
+    this.fixMsg.set('');
+  }
+
+  /** Saves whatever ways to reach them the pasted text contains, then shows where the business stands. */
+  saveFix(lead: Lead): void {
+    const id = this.opportunityFor()[lead.id];
+    if (!id || this.fixBusy() || !this.fixText().trim()) return;
+    this.fixBusy.set(true);
+    this.fixMsg.set('');
+    this.sales.pasteContactPoints(id, { text: this.fixText(), save: true }).subscribe({
+      next: () => this.refreshRow(lead, id),
+      error: (e) => { this.fixBusy.set(false); this.fixMsg.set(e.error?.message === 'Nothing to save.' ? 'Nothing in that looks like an email, a page address or a phone number.' : e.error?.message || 'Couldn’t save that. Try again.'); },
+    });
+  }
+
+  private refreshRow(lead: Lead, id: string, retried = false): void {
+    this.sales.contactStatus([id]).subscribe({
+      next: (status) => {
+        const c = status[id];
+        if (c) this.savedContact.set({ ...this.savedContact(), [lead.id]: c });
+        const st = c?.outreach;
+        if (st?.state === 'sent_back' && st.ways.length && !retried) {
+          this.sales.backToOutreach(id).subscribe({ next: () => this.refreshRow(lead, id, true), error: () => this.fixBusy.set(false) });
+          return;
+        }
+        this.fixBusy.set(false);
+        if (st?.state === 'ready') { this.fixOpen.set(null); this.fixText.set(''); }
+        else this.fixMsg.set('Saved. Reach out still needs an email, a Facebook or Instagram page, or a contact form.');
+      },
+      error: () => { this.fixBusy.set(false); this.fixMsg.set('Saved, but couldn’t refresh. Reload to see it.'); },
+    });
+  }
+
+  /** Not worth contacting after all: it leaves the queue (the same as "Not a fit" in Reach out). */
+  notFitAdded(lead: Lead): void {
+    const id = this.opportunityFor()[lead.id];
+    if (!id || this.fixBusy()) return;
+    this.fixBusy.set(true);
+    this.sales.logOutcome(id, { channel: 'other', outcome: 'not_a_fit', idempotencyKey: actionKey() }).subscribe({
+      next: () => {
+        const c = this.savedContact()[lead.id];
+        if (c) this.savedContact.set({ ...this.savedContact(), [lead.id]: { ...c, outreach: { state: 'closed', label: 'Not a fit', ways: [] } } });
+        this.fixBusy.set(false);
+        this.fixOpen.set(null);
+      },
+      error: (e) => { this.fixBusy.set(false); this.fixMsg.set(e.error?.message || 'Couldn’t update it. Try again.'); },
+    });
   }
 
   /** Still being researched (or the person can only qualify): open the qualification workspace. */
@@ -520,40 +607,16 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
     return /facebook\.com|instagram\.com/i.test(lead.website || '');
   }
 
-  discoveryFailed(lead: Lead): boolean {
-    return this.discoveries()[lead.id] === 'error';
-  }
-
-  findEmail(lead: Lead, force = false): Promise<void> {
-    return new Promise((resolve) => {
-      if (this.discoveries()[lead.id] === 'checking') { resolve(); return; }
-      this.discoveries.set({ ...this.discoveries(), [lead.id]: 'checking' });
-      this.leadService.discoverEmail(lead, force).subscribe({
-        next: (res) => { this.discoveries.set({ ...this.discoveries(), [lead.id]: res.data.discovery }); resolve(); },
-        error: () => { this.discoveries.set({ ...this.discoveries(), [lead.id]: 'error' }); resolve(); },
-      });
-    });
-  }
-
-  /** Runs email checks for the selected unsaved results that have a website, three at a time. */
-  async findEmailsForSelected(): Promise<void> {
-    const leads = this.selectable().filter((l) => this.selected().has(l.id) && !this.contactFor(l));
-    if (!leads.length || this.bulkBusy()) return;
-    this.bulkBusy.set('email');
-    const queue = [...leads];
-    const worker = async () => { while (queue.length) await this.findEmail(queue.shift()!); };
-    await Promise.all([worker(), worker(), worker()]);
-    this.bulkBusy.set(null);
-  }
-
-  /** Follows background checks on just-saved leads until they finish (bounded). */
+  /** Follows research on just-added businesses until each is ready or needs a contact (bounded). */
   private pollSaved(): void {
     if (this.pollTimer) return;
     this.pollRounds = 0;
     const tick = () => {
       this.pollTimer = null;
-      const waiting = Object.entries(this.savedContact()).filter(([, c]) => c?.status === 'checking').map(([rowId]) => rowId);
-      if (!waiting.length || this.pollRounds > 40) return;
+      const waiting = Object.entries(this.savedContact())
+        .filter(([, c]) => !c || c.status === 'checking' || !c.outreach || c.outreach.state === 'researching')
+        .map(([rowId]) => rowId);
+      if (!waiting.length || this.pollRounds > 60) return;
       this.pollRounds += 1;
       const ids = waiting.map((rowId) => this.opportunityFor()[rowId]).filter(Boolean);
       this.sales.contactStatus(ids).subscribe({
@@ -569,7 +632,7 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
         error: () => { this.pollTimer = setTimeout(tick, 8000); },
       });
     };
-    this.pollTimer = setTimeout(tick, 3000);
+    this.pollTimer = setTimeout(tick, 1500);
   }
 
   /** One factual observation for the row — never a judgement about their website's quality. */

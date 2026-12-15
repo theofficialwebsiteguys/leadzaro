@@ -1,6 +1,6 @@
 'use strict';
 
-const { Op } = require('sequelize');
+const { Op, QueryTypes } = require('sequelize');
 const {
   sequelize, Opportunity, Organization, ContactPoint, Finding,
 } = require('../../models');
@@ -74,10 +74,90 @@ async function rankedCandidates(ctx) {
   }).sort((a, b) => b.score - a.score);
 }
 
+/*
+ * One path to Reach out (ADR 0021): a business added from Find is researched
+ * on its own, then is either ready (a way to reach it) or needs a contact.
+ * These SQL pieces keep Find, the Businesses list and the queue in step.
+ * `opp` and `org` are the table aliases of the surrounding query.
+ */
+const OPEN_STAGES = ['new', 'contacting', 'qualified'];
+const STALE_RESEARCH_MINUTES = 3;
+const sqlList = (values) => values.map((v) => sequelize.escape(v)).join(', ');
+const outreachSql = (opp, org) => {
+  const sent = `EXISTS (SELECT 1 FROM "OutreachActivities" a WHERE a."opportunityId" = "${opp}"."id" AND a."direction" = 'outbound')`;
+  const reachable = `EXISTS (SELECT 1 FROM "ContactPoints" p WHERE p."organizationId" = "${opp}"."organizationId" AND p."status" = 'active' AND p."kind" IN (${sqlList(REACHABLE)}))`;
+  const researching = `("${org}"."emailDiscovery"->>'status' = 'checking' AND COALESCE(("${org}"."emailDiscovery"->>'startedAt')::timestamptz, now()) > now() - interval '${STALE_RESEARCH_MINUTES} minutes')`;
+  const open = `NOT ${sent} AND "${opp}"."stage" IN (${sqlList(OPEN_STAGES)})`;
+  const inSales = `("${opp}"."qualificationStatus" IS NULL OR "${opp}"."qualificationStatus" = 'assigned')`;
+  return {
+    contacted: sent,
+    researching: `(${open} AND ${researching})`,
+    ready: `(${open} AND ${inSales} AND ${reachable} AND NOT ${researching})`,
+    needs_contact: `(${open} AND ("${opp}"."qualificationStatus" = 'needs_research' OR (${inSales} AND NOT ${reachable} AND NOT ${researching})))`,
+  };
+};
+
+const STATE_LABELS = {
+  researching: 'Researching…',
+  ready: 'Ready to reach out',
+  needs_contact: 'Needs a contact',
+  sent_back: 'Sent back for research',
+  qualifying: 'Being qualified',
+  contacted: 'Contacted',
+  in_progress: 'In progress',
+  closed: 'Closed',
+};
+
+/** Where each business stands on the way to Reach out: { [opportunityId]: { state, label, ways } }. */
+async function outreachStates(ctx, opportunityIds) {
+  const ids = [...new Set((opportunityIds || []).map(String))].filter((id) => UUID.test(id)).slice(0, 200);
+  if (!ids.length) return {};
+  const opportunities = await Opportunity.findAll({
+    where: { id: { [Op.in]: ids }, agencyOrganizationId: ctx.agencyId, deletedAt: null },
+    attributes: ['id', 'organizationId', 'stage', 'doNotContact', 'qualificationStatus', 'archivedAt'],
+    include: [{ model: Organization, as: 'organization', attributes: ['id', 'type', 'email', 'emailDiscovery', 'detailsSource'] }],
+  });
+  if (!opportunities.length) return {};
+  const [points, sentRows] = await Promise.all([
+    ContactPoint.findAll({
+      where: { organizationId: { [Op.in]: [...new Set(opportunities.map((o) => o.organizationId))] }, status: 'active', kind: { [Op.in]: REACHABLE } },
+      attributes: ['organizationId', 'kind'],
+    }),
+    sequelize.query(`SELECT DISTINCT "opportunityId" FROM "OutreachActivities" WHERE "direction" = 'outbound' AND "opportunityId" IN (${sqlList(opportunities.map((o) => o.id))})`, { type: QueryTypes.SELECT }),
+  ]);
+  const sent = new Set(sentRows.map((r) => r.opportunityId));
+  // eslint-disable-next-line global-require
+  const { present } = require('./contactDiscoveryService');
+  return Object.fromEntries(opportunities.map((o) => {
+    const ways = [...new Set(points.filter((p) => p.organizationId === o.organizationId).map((p) => p.kind))];
+    let state;
+    if (o.doNotContact || o.archivedAt || ['won', 'lost'].includes(o.stage) || o.qualificationStatus === 'unsuitable' || o.organization?.type === 'client') state = 'closed';
+    else if (sent.has(o.id)) state = 'contacted';
+    else if (!OPEN_STAGES.includes(o.stage)) state = 'in_progress';
+    else if (o.qualificationStatus === 'needs_research') state = 'sent_back';
+    else if (NOT_READY.includes(o.qualificationStatus)) state = 'qualifying';
+    else if (o.organization && present(o.organization).status === 'checking') state = 'researching';
+    else state = ways.length ? 'ready' : 'needs_contact';
+    return [o.id, { state, label: STATE_LABELS[state], ways }];
+  }));
+}
+
+/** Businesses of mine that research couldn't find a way to reach. */
+async function needsContactCount(ctx) {
+  const [row] = await sequelize.query(`SELECT COUNT(*)::int AS n FROM "Opportunities" o JOIN "Organizations" g ON g."id" = o."organizationId"
+    WHERE o."agencyOrganizationId" = :agency AND o."deletedAt" IS NULL AND o."archivedAt" IS NULL AND o."doNotContact" = false AND o."isTest" = false
+      AND o."assignedToUserId" = :user AND g."type" <> 'client' AND ${outreachSql('o', 'g').needs_contact}`, {
+    replacements: { agency: ctx.agencyId, user: ctx.userId }, type: QueryTypes.SELECT,
+  });
+  return row?.n || 0;
+}
+
 async function status(ctx) {
   const list = await rankedCandidates(ctx);
   const pace = await require('./outreachService').emailPace(ctx);
-  return { ready: list.length, capped: list.length >= CANDIDATE_LIMIT, emailsSent: pace.sent, emailLimit: pace.limit };
+  return {
+    ready: list.length, capped: list.length >= CANDIDATE_LIMIT, emailsSent: pace.sent, emailLimit: pace.limit, needsContact: await needsContactCount(ctx),
+  };
 }
 
 /** Releases every claim I hold except `keepId`. */
@@ -150,6 +230,39 @@ async function needsResearch(ctx, opportunityId, { note } = {}) {
   return { ok: true };
 }
 
+/**
+ * Research is done for a business the session sent back (a way to reach it
+ * was found or added): it goes back to the Reach out queue, as it was before.
+ */
+async function backToOutreach(ctx, opportunityId) {
+  if (!UUID.test(String(opportunityId))) throw invalid('Lead not found', 404);
+  const opportunity = await Opportunity.findOne({ where: { id: opportunityId, agencyOrganizationId: ctx.agencyId, deletedAt: null } });
+  if (!opportunity) throw invalid('Lead not found', 404);
+  if (opportunity.assignedToUserId && opportunity.assignedToUserId !== ctx.userId && !ctx.can('leads.assign')) {
+    throw invalid('This business belongs to a teammate.', 403);
+  }
+  if (opportunity.qualificationStatus !== 'needs_research') throw invalid('This business isn’t waiting on research.', 409);
+  const state = (await outreachStates(ctx, [opportunity.id]))[opportunity.id];
+  if (!state?.ways.length) throw invalid('Add a way to reach them first — an email, a Facebook or Instagram page, or a contact form.', 409);
+  // Back to where it was: handed to sales by a qualifier, or added straight to sales.
+  const to = opportunity.qualifiedByUserId ? 'assigned' : null;
+  await opportunity.update({
+    qualificationStatus: to,
+    assignedToUserId: opportunity.assignedToUserId || ctx.userId,
+    ...(to === 'assigned' && !opportunity.salesAcceptedAt ? { salesAcceptedAt: new Date() } : {}),
+  });
+  await recordAudit({
+    organizationId: ctx.agencyId,
+    actorUserId: ctx.userId,
+    action: 'qualification.status_changed',
+    targetType: 'Opportunity',
+    targetId: opportunity.id,
+    metadata: { from: 'needs_research', to, via: 'back_to_outreach' },
+    req: ctx.req,
+  });
+  return { ok: true, outreach: (await outreachStates(ctx, [opportunity.id]))[opportunity.id] };
+}
+
 module.exports = {
-  CLAIM_MINUTES, status, next, release, needsResearch, rankedCandidates,
+  CLAIM_MINUTES, status, next, release, needsResearch, backToOutreach, rankedCandidates, outreachStates, outreachSql,
 };

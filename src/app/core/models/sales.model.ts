@@ -147,7 +147,12 @@ export const LIFECYCLE_LABELS: Record<string, string> = {
   opportunity: 'Interested', nurture: 'Nurture / on hold', client: 'Won — client', lost: 'Closed lost', disqualified: 'Disqualified',
 };
 
+/** Where a business stands on the way to Reach out (ADR 0021). */
+export type OutreachStateKey = 'researching' | 'ready' | 'needs_contact' | 'sent_back' | 'qualifying' | 'contacted' | 'in_progress' | 'closed';
+export interface OutreachState { state: OutreachStateKey; label: string; ways: string[] }
+
 export interface LeadRow {
+  outreach?: OutreachState | null;
   opportunityId: string;
   organizationId: string;
   businessName: string;
@@ -422,7 +427,7 @@ export interface ChannelState {
 
 export interface Channels { email: ChannelState; sms: ChannelState; call: ChannelState }
 
-export type RecommendationAction = 'call' | 'email' | 'sms' | 'log' | 'offer' | 'check_payment' | 'handoff' | 'client' | 'schedule' | 'edit_business' | 'find_email' | 'intro_email' | 'qualify' | 'submit_closing';
+export type RecommendationAction = 'call' | 'email' | 'sms' | 'log' | 'offer' | 'check_payment' | 'handoff' | 'client' | 'schedule' | 'edit_business' | 'find_email' | 'intro_email' | 'qualify' | 'submit_closing' | 'back_to_outreach';
 
 export interface Recommendation {
   key: string;
@@ -740,6 +745,7 @@ export interface SavedSearch { id: string; name: string; params: Record<string, 
 export interface PastedItem { kind: string; value: string; url: string | null; label: string }
 
 export interface ContactResearch {
+  outreach?: OutreachState | null;
   status: DiscoveryStatus;
   statusLabel: string;
   summary: string | null;
