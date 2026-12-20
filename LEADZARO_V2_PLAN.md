@@ -714,6 +714,16 @@ User request: no cost, within terms, and contact details found before go-live ra
 - [x] **Nightly catch-up** for open businesses with no way to reach them.
 - [x] `openPlaces.test.js`. Checked in a browser on a throwaway database, including phone width, with email off.
 
+### First live day: "Too many requests" (2026-12-20)
+
+The API allowed 200 requests per 15 minutes for each internet address, so the whole office shared one allowance. Emailing a business takes about 14 requests, so it ran out after 14 emails, and the app then signed people out. All 14 emails were sent.
+
+- [x] **Limits are per person** (300 a minute), not per office. Requests that aren't signed in stay limited by address (200 a minute). Sign-in keeps its own limit of 20 per 15 minutes.
+- [x] **Being busy no longer signs anyone out.** Only an ended session does, and requests that expire together renew it once.
+- [x] `requestLimits.test.js` and `auth.interceptor.spec.ts`.
+- [x] **The next-steps link failed live**, because `KICKOFF_SITE_URL` isn't set. Replies now offers "Create a payment link" instead while it's off.
+- [ ] **User:** publish the new `/get-started/` kickoff page on the marketing site. The live page is still the older contact form, so only set `KICKOFF_SITE_URL` (to `https://www.theofficialwebsiteguys.com`) after that.
+
 ### Phase 6 — Optional (only if the data justifies it)
 - [ ] Playwright rendering · paid verification at discovery · Meta inbound sync · Gmail Pub/Sub · website previews · separate sending domain
 

@@ -6,6 +6,7 @@ const app = require('../app');
 const {
   sequelize, Organization, Opportunity, Contact, ProjectKickoff, ProjectKickoffAsset, PaymentLinkRequest, SalesPayment, Notification, ServicePlan,
 } = require('../models');
+const { env } = require('../core/config/env');
 const { createOrganization, createRoleAssignedMember, loginAs } = require('./helpers/factory');
 const { getStripeAdapter } = require('../core/integrations/stripe/stripeAdapter');
 const { getStorageProvider } = require('../core/storage/storageProvider');
@@ -449,6 +450,24 @@ describe('Kickoff: checkout and payment', () => {
 });
 
 describe('Kickoff: the team’s side', () => {
+  test('without a kickoff page on the website, the app says so up front and points to payment links', async () => {
+    const { agency, auth } = await adminOfDefaultAgency();
+    const org = await createOrganization(sequelize.models, { type: 'prospect', name: 'No Page Plumbing', managingAgencyOrganizationId: agency.id });
+    const opportunity = await Opportunity.create({ organizationId: org.id, agencyOrganizationId: agency.id, stage: 'proposal' });
+    const workspace = () => auth(request(app).get(`/api/v1/sales/leads/${opportunity.id}`));
+    expect((await workspace()).body.data.nextStepsAvailable).toBe(true);
+    const site = env.KICKOFF_SITE_URL;
+    env.KICKOFF_SITE_URL = '';
+    try {
+      expect((await workspace()).body.data.nextStepsAvailable).toBe(false);
+      const refused = await auth(request(app).post(`/api/v1/sales/leads/${opportunity.id}/kickoff-invitation`));
+      expect(refused.status).toBe(503);
+      expect(refused.body.message).toMatch(/payment link/i);
+    } finally {
+      env.KICKOFF_SITE_URL = site;
+    }
+  });
+
   test('a personalized invitation pre-fills the lead and marks the conversation done; it works once', async () => {
     const { agency, auth } = await adminOfDefaultAgency();
     const org = await createOrganization(sequelize.models, { type: 'prospect', name: 'Invited Plumbing', managingAgencyOrganizationId: agency.id });

@@ -132,7 +132,9 @@
                       <button type="button" class="btn btn-ghost btn-sm" (click)="writeReply()">Write my own</button>
                     </div>
                   }
-                  @if (canInvite() && !nextSteps()) {
+                  @if (canInvite() && !w.nextStepsAvailable) {
+                    <a class="btn btn-ghost btn-sm next-steps-btn" [routerLink]="['/app/leads', w.opportunity.id]" [queryParams]="{ tab: 'offers' }">Ready to start? Create a payment link</a>
+                  } @else if (canInvite() && !nextSteps()) {
                     <button type="button" class="btn btn-ghost btn-sm next-steps-btn" (click)="createNextSteps()" [disabled]="nextStepsBusy()" title="A personal link where they send their details and materials and pay the first month">{{ nextStepsBusy() ? 'Creating…' : 'Ready to start? Create a next-steps link' }}</button>
                   }
                   @if (nextSteps(); as ns) {

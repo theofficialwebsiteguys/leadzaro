@@ -1,5 +1,6 @@
 'use strict';
 const cadence = require('./cadenceService');
+const { env } = require('../../core/config/env');
 
 const crypto = require('node:crypto');
 const { Op } = require('sequelize');
@@ -629,6 +630,8 @@ async function getWorkspace(ctx, opportunityId) {
       opportunity, business, contacts, activities: presentedActivities, requests, handoff, hasSale, canReachOut: ctx.can('outreach.create'),
     }),
     channels: await channels.channelStatus(ctx),
+    // The next-steps link opens the website's kickoff page; without one there is nothing to send.
+    nextStepsAvailable: Boolean(env.KICKOFF_SITE_URL),
     outreach: await introEmail.outreachContext(ctx, opportunity, organization),
     pipeline: pipelineGuide(),
     salesKit: salesKitFor(ctx),

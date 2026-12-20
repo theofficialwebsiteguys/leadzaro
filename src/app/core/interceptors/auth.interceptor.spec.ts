@@ -31,6 +31,13 @@ describe('authInterceptor', () => {
 
   afterEach(() => httpMock.verify());
 
+  function signIn(): void {
+    authService.login({ email: 't@example.test', password: 'irrelevant' }).subscribe();
+    httpMock.expectOne('/api/v1/auth/login').flush({
+      data: { token: 'old-token', user: { id: 'u1', name: 'Test User', email: 't@example.test' } },
+    });
+  }
+
   it('does not force a logout/redirect when an exempt endpoint 401s — this is the silent bootstrap refresh 401ing for every anonymous visitor to a public page', () => {
     let errorStatus: number | undefined;
     http.post('/api/v1/auth/refresh', {}).subscribe({ error: (err) => { errorStatus = err.status; } });
@@ -68,5 +75,37 @@ describe('authInterceptor', () => {
 
     // ...and only redirects once that refresh itself fails.
     expect(router.navigate).toHaveBeenCalledWith(['/login']);
+  });
+
+  it('stays signed in when the refresh is refused because the server is busy', () => {
+    signIn();
+    let status: number | undefined;
+    http.get('/api/v1/crm/opportunities').subscribe({ error: (e) => { status = e.status; } });
+    httpMock.expectOne('/api/v1/crm/opportunities').flush({}, { status: 401, statusText: 'Unauthorized' });
+    httpMock.expectOne('/api/v1/auth/refresh').flush({}, { status: 429, statusText: 'Too Many Requests' });
+
+    expect(status).toBe(429);
+    expect(authService.logout).not.toHaveBeenCalled();
+    expect(router.navigate).not.toHaveBeenCalled();
+  });
+
+  it('refreshes once for requests that expire together, and a retried request\'s own error does not sign out', () => {
+    signIn();
+    const results: (number | string)[] = [];
+    http.get('/api/a').subscribe({ next: () => results.push('a'), error: (e) => results.push(e.status) });
+    http.get('/api/b').subscribe({ next: () => results.push('b'), error: (e) => results.push(e.status) });
+    httpMock.expectOne('/api/a').flush({}, { status: 401, statusText: 'Unauthorized' });
+    httpMock.expectOne('/api/b').flush({}, { status: 401, statusText: 'Unauthorized' });
+    httpMock.expectOne('/api/v1/auth/refresh').flush({
+      data: { token: 'new-token', user: { id: 'u1', name: 'Test User', email: 't@example.test' } },
+    });
+
+    const retried = httpMock.expectOne('/api/a');
+    expect(retried.request.headers.get('Authorization')).toBe('Bearer new-token');
+    retried.flush({});
+    httpMock.expectOne('/api/b').flush({}, { status: 404, statusText: 'Not Found' });
+
+    expect(results).toEqual(['a', 404]);
+    expect(authService.logout).not.toHaveBeenCalled();
   });
 });

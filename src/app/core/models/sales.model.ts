@@ -557,6 +557,8 @@ export interface Workspace {
   clientId: string | null;
   recommendation: Recommendation;
   channels: Channels;
+  /** Whether next-steps (kickoff) links can be created; payment links work either way. */
+  nextStepsAvailable: boolean;
   outreach: { observations: OutreachObservation[]; previousEmails: PreviousEmail[] };
   pipeline: PipelineGuide;
   salesKit: SalesKit;

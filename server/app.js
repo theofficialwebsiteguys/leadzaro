@@ -74,8 +74,8 @@ app.use(requestId());
 
 // Signed file links (thumbnails, logos, downloads) — mounted ahead of the
 // general API limiter with a separate, more generous one: a single media
-// grid can request dozens of images, which would otherwise exhaust the
-// 200-request window that protects the JSON API. No auth header: the
+// grid can request dozens of images, which would otherwise use up the
+// allowance that protects the JSON API. No auth header: the
 // signed, expiring token in the URL is the authorization.
 app.get('/api/v1/files/content', fileContentLimiter, serveSignedFile);
 

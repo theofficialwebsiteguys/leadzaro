@@ -48,10 +48,15 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
             });
             return next(authedReq);
           }),
-          catchError((refreshErr) => {
-            auth.logout();
-            router.navigate(['/login']);
-            return throwError(() => refreshErr);
+          catchError((retryErr) => {
+            // Only a 401 means the session is over. A busy server, a dropped
+            // connection or the retried request's own error (a 404, say)
+            // must not sign the person out.
+            if (retryErr.status === 401) {
+              auth.logout();
+              router.navigate(['/login']);
+            }
+            return throwError(() => retryErr);
           })
         );
       }

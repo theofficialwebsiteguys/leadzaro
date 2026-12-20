@@ -1,12 +1,38 @@
 const rateLimit = require('express-rate-limit');
 const { env } = require('../core/config/env');
+const { identifyTokenHolder } = require('../config/jwt');
+
+// Signed-in people are counted one by one, not by internet address: a whole
+// office shares one address, so one person working through Reach out used to
+// lock everyone out. Only a token we signed counts as a person — an invented
+// one stays in its address's allowance.
+function signedInUserId(req) {
+  if (req.rateLimitUserId === undefined) {
+    const [scheme, token] = (req.headers.authorization || '').split(' ');
+    req.rateLimitUserId = scheme === 'Bearer' && token ? identifyTokenHolder(token) : null;
+  }
+  return req.rateLimitUserId;
+}
+
+function personKey(req) {
+  const userId = signedInUserId(req);
+  return userId ? `user:${userId}` : `ip:${req.ip}`;
+}
+
+// Emailing one business takes about 14 requests, so a person's allowance is
+// far above real work and only stops a runaway page or script. The window is a
+// minute, so anyone who does reach it can carry on almost at once. Sign-in,
+// public forms and paid calls have their own, tighter limits.
+const PERSON_REQUESTS_PER_MINUTE = 300;
+const ADDRESS_REQUESTS_PER_MINUTE = 200;
 
 const rateLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 200,
+  windowMs: 60 * 1000,
+  max: (req) => (signedInUserId(req) ? PERSON_REQUESTS_PER_MINUTE : ADDRESS_REQUESTS_PER_MINUTE),
   standardHeaders: true,
   legacyHeaders: false,
-  message: { success: false, message: 'Too many requests, please try again later.' },
+  keyGenerator: personKey,
+  message: { success: false, message: 'That was a lot of requests at once. Wait a minute, then try again.' },
 });
 
 // The real limit (20/15min) is a production security control against
@@ -37,6 +63,7 @@ const searchLimiter = rateLimit({
   max: 30,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: personKey,
   message: { success: false, message: 'Too many search requests, please slow down.' },
 });
 
@@ -90,6 +117,7 @@ const discoveryLimiter = rateLimit({
   max: 60,
   standardHeaders: true,
   legacyHeaders: false,
+  keyGenerator: personKey,
   message: { success: false, message: 'Too many email checks at once — wait a minute and try again.' },
 });
 

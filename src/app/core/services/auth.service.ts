@@ -1,7 +1,7 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { Observable, catchError, map, of, tap } from 'rxjs';
+import { Observable, catchError, finalize, map, of, shareReplay, tap } from 'rxjs';
 import { AuthResponse, LoginPayload, RegisterPayload, User } from '../models/user.model';
 
 interface ImpersonationInfo {
@@ -24,6 +24,8 @@ export class AuthService {
   private accessToken = signal<string | null>(null);
   currentUser = signal<User | null>(null);
   isAuthenticated = computed(() => !!this.currentUser());
+
+  private refreshing: Observable<string> | null = null;
 
   impersonation = signal<ImpersonationInfo | null>(null);
   private preImpersonationState: { token: string; user: User } | null = null;
@@ -61,14 +63,20 @@ export class AuthService {
     return this.http.get<{ data: any }>(`/api/v1/invitations/lookup?token=${encodeURIComponent(token)}`);
   }
 
-  /** Raw refresh call used by the interceptor to retry after a 401. */
+  /**
+   * Raw refresh call used by the interceptor to retry after a 401. A page
+   * loads several things at once, so requests that expire together share one.
+   */
   refreshAccessToken(): Observable<string> {
-    return this.http
+    this.refreshing ??= this.http
       .post<{ data: AuthResponse }>('/api/v1/auth/refresh', {}, { withCredentials: true })
       .pipe(
         tap((res) => this.setSession(res.data.token, res.data.user)),
-        map((res) => res.data.token)
+        map((res) => res.data.token),
+        finalize(() => { this.refreshing = null; }),
+        shareReplay(1)
       );
+    return this.refreshing;
   }
 
   getMe(): Observable<{ data: { user: User } }> {

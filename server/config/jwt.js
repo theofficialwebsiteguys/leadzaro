@@ -15,4 +15,17 @@ function verifyToken(token) {
   return jwt.verify(token, JWT_SECRET);
 }
 
-module.exports = { signToken, verifyToken, JWT_SECRET };
+/**
+ * Who a token was issued to, even if it has just expired. For counting
+ * requests only (see middleware/rateLimiter.js): the signature is still
+ * checked, but this never authorizes anything.
+ */
+function identifyTokenHolder(token) {
+  try {
+    return jwt.verify(token, JWT_SECRET, { ignoreExpiration: true }).id || null;
+  } catch {
+    return null;
+  }
+}
+
+module.exports = { signToken, verifyToken, identifyTokenHolder, JWT_SECRET };

@@ -43,7 +43,7 @@ const WORK_OPTIONS: { key: KickoffWorkStatus; label: string }[] = [
           @if (k?.invitation; as inv) {
             <p>A personalized link was created{{ inv.acceptedAt ? ' and used' : '' }} — it {{ expired(inv.expiresAt) ? 'expired' : 'expires' }} {{ inv.expiresAt | date: 'MMM d' }}.</p>
           }
-          @if (canInvite()) {
+          @if (canInvite() && d.siteConfigured) {
             <p>Spoken with them already? A personalized link pre-fills their business and contact details and shows the first conversation as done. It works once and expires; the link itself is never stored.</p>
             @if (inviteUrl(); as url) {
               <div class="invite">
@@ -55,7 +55,7 @@ const WORK_OPTIONS: { key: KickoffWorkStatus; label: string }[] = [
               <button type="button" class="btn btn-primary btn-sm" (click)="invite()" [disabled]="busy()">{{ busy() ? 'Creating…' : (k?.invitation ? 'Create a new kickoff link' : 'Create kickoff link') }}</button>
             }
           }
-          @if (!d.siteConfigured) { <p class="hint">The kickoff page address (KICKOFF_SITE_URL) isn’t set on the server yet.</p> }
+          @if (!d.siteConfigured) { <p class="hint">This isn’t switched on yet, because the website’s kickoff page isn’t live. Use a payment link under Offers &amp; payments instead.</p> }
           @if (error()) { <div class="alert alert-error">{{ error() }}</div> }
         </div>
       } @else if (k) {

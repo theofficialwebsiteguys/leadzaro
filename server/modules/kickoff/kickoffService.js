@@ -298,7 +298,7 @@ async function adminView(ctx, opportunityId) {
  * conversation as done. Returned once — only its hash is stored.
  */
 async function createInvitation(ctx, opportunityId) {
-  if (!env.KICKOFF_SITE_URL) throw invalid('The kickoff page address (KICKOFF_SITE_URL) isn’t set on the server yet.', 503);
+  if (!env.KICKOFF_SITE_URL) throw invalid('Next-steps links aren’t switched on yet. Create a payment link under Offers & payments instead.', 503);
   const opportunity = await opportunityInAgency(ctx, opportunityId);
   if (opportunity.stage === 'won' || opportunity.stage === 'lost') throw invalid('This deal is closed. Start a new deal to send a kickoff link.', 409);
   if (opportunity.doNotContact) throw invalid('This business is marked do not contact.', 409);
