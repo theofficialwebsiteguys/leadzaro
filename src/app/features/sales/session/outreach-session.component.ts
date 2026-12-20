@@ -1,15 +1,16 @@
 import { Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, RouterLink } from '@angular/router';
-import { forkJoin } from 'rxjs';
+import { catchError, forkJoin, of } from 'rxjs';
 import { SalesService, actionKey } from '../../../core/services/sales.service';
-import { ContactPoint, DraftAdjust, Finding, FollowUpDraft, IntroDraft, QueueItem, Workspace } from '../../../core/models/sales.model';
+import { ContactPoint, DraftAdjust, FollowUpDraft, IntroDraft, LeadReasons, QueueItem, ReasonPick, Workspace } from '../../../core/models/sales.model';
 import { RelativeDayPipe } from '../shared/sales-format';
 import { ComposerComponent } from '../workspace/composer.component';
 import { IconComponent } from '../../../shared/icon/icon.component';
 import { NavCountsService } from '../../../core/services/nav-counts.service';
 import { CrmService } from '../../../core/services/crm.service';
 import { beforeSignoff } from '../shared/before-signoff';
+import { ReasonPickerComponent } from '../shared/reason-picker.component';
 
 type ManualKind = 'facebook' | 'instagram' | 'contact_form';
 type Channel = 'email' | ManualKind;
@@ -50,7 +51,7 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
 @Component({
   selector: 'app-outreach-session',
   standalone: true,
-  imports: [FormsModule, RouterLink, ComposerComponent, IconComponent, RelativeDayPipe],
+  imports: [FormsModule, RouterLink, ComposerComponent, IconComponent, RelativeDayPipe, ReasonPickerComponent],
   template: `
     <div class="page session">
       <header class="runbar">
@@ -107,15 +108,12 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
                 }
               }
 
-              <h3>Why reach out</h3>
-              @if (reasons().length) {
-                <ul class="why">
-                  @for (f of reasons(); track f.id) {
-                    <li>{{ f.label }}@if (f.confidence === 'possible' && f.status !== 'confirmed') { <span class="unsure">not confirmed</span> }</li>
-                  }
-                </ul>
-              } @else { <p class="muted">Nothing specific found yet — the message will be general.</p> }
-              @if (reasons().length) {
+              @if (reasons()?.options?.length) {
+                <h3>Reason for reaching out</h3>
+                <p class="muted why-note">The message is built around this. Pick another and it’s rewritten.</p>
+                <app-reason-picker [reasons]="reasons()" [busy]="drafting() || busy()" (picked)="pickReason($event)" />
+              }
+              @if (hasFound()) {
                 <div class="review">
                   @if (reviewUrl(); as u) {
                     <input class="form-control" readonly [value]="u" aria-label="Free review link" (focus)="$any($event.target).select()" />
@@ -153,7 +151,7 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
               @if (draft(); as d) {
                 @if (!drafting()) {
                   <div class="ai-line">
-                    @if (d.origin === 'ai') { <span class="ai-badge">✨ Written by AI</span><span class="muted">from what we found — read it before sending</span> }
+                    @if (d.origin === 'ai') { <span class="ai-badge">✨ Written by AI</span><span class="muted">around {{ reasonLabel() ? '“' + reasonLabel() + '”' : 'what we know' }}. Read it before sending.</span> }
                     @else { <span class="muted">Standard template (AI is off or over budget)</span> }
                     <span class="adjust">
                       @for (a of adjustments; track a.key) { <button type="button" class="chip" (click)="redraft(a.key)">{{ a.label }}</button> }
@@ -216,7 +214,7 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
     .review { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
     .review input { flex: 1; min-width: 0; font-size: .8rem; padding: 4px 8px; height: 30px; }
     .small { font-size: .8rem; margin-top: 4px; }
-    .why { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: .92rem; color: var(--text-primary); }
+    .why-note { margin: 0 0 8px; }
     .unsure { margin-left: 8px; font-size: .72rem; color: var(--warning-text); background: var(--warning-bg); border-radius: 999px; padding: 1px 8px; }
     .reach { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: .9rem;
       li { display: flex; align-items: center; gap: 10px; } .k { width: 96px; flex: none; color: var(--text-muted); font-size: .8rem; } .v { overflow-wrap: anywhere; } }
@@ -263,7 +261,8 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
 
   readonly ws = signal<Workspace | null>(null);
   readonly points = signal<ContactPoint[]>([]);
-  readonly findings = signal<Finding[]>([]);
+  /** The reasons on offer and the one the message is built around (ADR 0022). */
+  readonly reasons = signal<LeadReasons | null>(null);
   readonly draft = signal<IntroDraft | null>(null);
   readonly drafting = signal(false);
   readonly version = signal(0);
@@ -288,8 +287,9 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
     return total ? Math.round((this.sentCount() / total) * 100) : 0;
   });
 
-  /** The top reasons in plain words: open findings, strongest first. */
-  readonly reasons = computed(() => this.findings().filter((f) => f.status !== 'dismissed').sort((a, b) => b.priority - a.priority).slice(0, 3));
+  /** The free review is built from what research found, so it needs something to show. */
+  readonly hasFound = computed(() => (this.reasons()?.options ?? []).some((o) => o.source === 'found'));
+  readonly reasonLabel = computed(() => { const r = this.reasons(); return r?.options.find((o) => o.key === r.selected)?.label ?? null; });
 
   readonly emailAddress = computed(() => {
     const w = this.ws();
@@ -366,11 +366,12 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
   }
 
   private open(id: string): void {
-    forkJoin({ w: this.sales.workspace(id), p: this.sales.contactPoints(id), f: this.sales.findings(id) }).subscribe({
-      next: ({ w, p, f }) => {
+    // The reasons come first so they show while the message is being written.
+    forkJoin({ w: this.sales.workspace(id), p: this.sales.contactPoints(id), r: this.sales.reasons(id, this.followUps).pipe(catchError(() => of(null))) }).subscribe({
+      next: ({ w, p, r }) => {
         this.reset(w);
         this.points.set(p.contactPoints);
-        this.findings.set(f.findings);
+        this.reasons.set(r);
         this.channel.set(this.channels()[0] ?? 'email');
         this.busy.set(false);
         this.loadDraft({});
@@ -380,9 +381,19 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
   }
 
   /** The AI message for every channel at once (saved on the server, so reopening is instant). */
-  loadDraft(opts: { regenerate?: boolean; adjust?: DraftAdjust | null }): void {
+  loadDraft(opts: { regenerate?: boolean; adjust?: DraftAdjust | null; reason?: ReasonPick }): void {
     const w = this.ws();
     if (!w) return;
+    const before = this.reasons();
+    // Show the new pick straight away; put the old one back if it can't be used.
+    if (opts.reason && before) this.reasons.set({ ...before, selected: opts.reason.key });
+    const failed = (e: { error?: { message?: string } }, fallback: string) => {
+      if (this.ws()?.opportunity.id !== w.opportunity.id) return;
+      this.drafting.set(false);
+      if (opts.reason) this.reasons.set(before);
+      this.error.set(e?.error?.message || fallback);
+    };
+    this.error.set('');
     this.drafting.set(true);
     if (this.followUps) {
       this.sales.draftFollowUp(w.opportunity.id, opts).subscribe({
@@ -390,31 +401,40 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
           if (this.ws()?.opportunity.id !== w.opportunity.id) return;
           const first = !this.fu();
           this.fu.set(f);
+          if (f.reasons) this.reasons.set(f.reasons);
           this.useDraft({ subject: f.subject, body: f.body, evidence: [], warnings: f.warnings, contactId: null, origin: f.origin, channels: f.channels }, opts);
           // Start on the channel the sequence suggests (another one on the "try another way" step).
           if (first && (this.channels() as string[]).includes(f.suggestedChannel)) this.channel.set(f.suggestedChannel as Channel);
         },
-        error: (e) => { this.drafting.set(false); this.error.set(e?.error?.message || 'The follow-up couldn’t be written — try again or write it yourself.'); },
+        error: (e) => failed(e, 'The follow-up couldn’t be written — try again or write it yourself.'),
       });
       return;
     }
     this.sales.draftIntro(w.opportunity.id, null, opts).subscribe({
       next: (d) => {
         if (this.ws()?.opportunity.id !== w.opportunity.id) return;
+        if (d.reasons) this.reasons.set(d.reasons);
         this.useDraft(d, opts);
       },
-      error: (e) => { this.drafting.set(false); this.error.set(e?.error?.message || 'The message couldn’t be written — try again or write it yourself.'); },
+      error: (e) => failed(e, 'The message couldn’t be written — try again or write it yourself.'),
     });
   }
 
-  private useDraft(d: IntroDraft, opts: { regenerate?: boolean }): void {
-        this.drafting.set(false);
-        this.draft.set(d);
+  private useDraft(d: IntroDraft, opts: { regenerate?: boolean; reason?: ReasonPick }): void {
+    this.drafting.set(false);
+    this.draft.set(d);
     this.version.update((v) => v + 1);
+    const line = this.reviewLine();
     for (const kind of ['facebook', 'instagram', 'contact_form'] as ManualKind[]) {
-      if (opts.regenerate || !this.manualText[kind]?.trim()) this.manualText[kind] = d.channels?.[kind] ?? '';
+      if (!opts.regenerate && !opts.reason && this.manualText[kind]?.trim()) continue;
+      const text = d.channels?.[kind] ?? '';
+      // A free review link already added stays in the rewritten message.
+      this.manualText[kind] = text.trim() && line ? beforeSignoff(text, line) : text;
     }
   }
+
+  /** Rewrites every message around another reason, or the person's own. */
+  pickReason(reason: ReasonPick): void { this.loadDraft({ reason }); }
 
   /** A follow-up email continues the thread of the first email, when it was sent from Leadzaro. */
   threadWith(): { activityId: string; to: string | null } | null {
@@ -523,7 +543,7 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
     this.ws.set(w);
     this.empty.set(false);
     this.points.set([]);
-    this.findings.set([]);
+    this.reasons.set(null);
     this.draft.set(null);
     this.fu.set(null);
     this.manualText = {};

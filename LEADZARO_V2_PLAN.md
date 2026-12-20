@@ -694,6 +694,15 @@ Goal: follow-ups no longer depend on someone remembering to pick a date, and sen
 - [x] **Sending pace:** at most `COLD_EMAIL_DAILY_LIMIT` (default 40) first-contact and follow-up emails per person in any 24 hours. The server enforces it (429 `daily_limit`); replies to people who wrote back are exempt. Reach out shows "N of 40 emails today".
 - [x] **Tests can't send email:** the jest setup forces the console email provider and blanks SMTP, Gmail OAuth and Twilio settings. `cadenceV2.test.js`: 8 tests. Full suite: 619 pass, 29 fail (the same 29 known failures).
 
+### One reason per message (2026-12-20, ADR 0022)
+
+User feedback: the AI chose its own reasoning, usually technical and about load times.
+
+- [x] **Load speed is background only** (reasons, AI, ranking, free review) until a person confirms it.
+- [x] **Reason picker** in Reach out, Follow-ups and the business page: found in research, angles for the type of business, or your own words. Picking one rewrites every message around it.
+- [x] **The app picks the starting reason** with fixed rules; the AI only words it. Follow-ups start on a reason not used yet.
+- [x] `outreachReasons.test.js`: 11 tests. Checked in a browser on a throwaway database, including phone width, with email off.
+
 ### Phase 6 — Optional (only if the data justifies it)
 - [ ] Playwright rendering · paid verification at discovery · Meta inbound sync · Gmail Pub/Sub · website previews · separate sending domain
 

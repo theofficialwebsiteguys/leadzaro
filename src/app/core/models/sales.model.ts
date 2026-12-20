@@ -769,7 +769,13 @@ export interface ContactResearch {
 export interface OutreachObservation { key: string; observation: string; reason: string; evidence: string }
 export interface PreviousEmail { id?: string; at: string; subject: string | null; to: string | null; status: string | null; origin?: string; user: UserRef | null }
 export interface EmailDraft { subject: string; body: string; to: string | null; savedAt: string; savedBy: UserRef | null }
+/** A reason a message can be built around (ADR 0022): found in research, an idea for this type of business, or the person's own. */
+export interface ReasonOption { key: string; source: 'found' | 'idea' | 'own'; label: string; detail: string | null; unsure: boolean }
+export interface LeadReasons { selected: string | null; ownText: string | null; options: ReasonOption[] }
+export interface ReasonPick { key: string; text?: string }
+
 export interface IntroDraft {
+  reasons?: LeadReasons | null;
   subject: string; body: string; evidence: { label: string; value: string; source?: string }[]; warnings: string[]; contactId: string | null;
   /** V2: 'ai' when written by Claude from the findings, 'template' otherwise. */
   origin?: 'ai' | 'template'; model?: string; cached?: boolean; usedFindingIds?: string[];
@@ -779,6 +785,7 @@ export type DraftAdjust = 'shorter' | 'friendlier' | 'more_direct';
 
 /** The next follow-up in the sequence (V2 cadence), drafted for every channel. */
 export interface FollowUpDraft {
+  reasons?: LeadReasons | null;
   step: 'nudge' | 'switch' | 'final' | 'revisit';
   stepLabel: string;
   touches: number;
@@ -802,6 +809,8 @@ export interface Finding {
   id: string; category: string; label: string; observation: string; evidence: Record<string, unknown> & { pages?: string[]; url?: string; quote?: string; checkedOn?: string };
   confidence: 'confirmed' | 'likely' | 'possible'; source: 'check' | 'ai' | 'employee'; suggestedService: string | null; benefit: string | null; angle: string | null;
   priority: number; status: 'suggested' | 'confirmed' | 'dismissed'; updatedAt: string;
+  /** On file only: not used in messages unless a person confirms it (load speed). */
+  background?: boolean;
 }
 export interface OutreachPriority { score: number; reasons: string[] }
 export interface FindingsResponse { findings: Finding[]; priority: OutreachPriority; brandId: string | null; aiEnabled: boolean; analysis?: { ok: boolean; reason: string | null } }

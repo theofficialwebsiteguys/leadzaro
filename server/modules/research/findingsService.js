@@ -4,7 +4,7 @@ const { Op } = require('sequelize');
 const {
   Finding, Opportunity, Organization, ContactPoint, OutreachActivity,
 } = require('../../models');
-const { outreachPriority } = require('../../core/crm/scoring');
+const { outreachPriority, isBackgroundFinding } = require('../../core/crm/scoring');
 const ai = require('../../core/integrations/ai/aiAdapter');
 const { recordAudit } = require('../../core/audit/auditService');
 const { invalid, assertNoSecrets } = require('../sales/salesCommon');
@@ -171,6 +171,8 @@ function present(f) {
     priority: f.priority,
     status: f.status,
     updatedAt: f.updatedAt,
+    // On file only: not used in messages, ranking or the free review unless a person confirms it (ADR 0022).
+    background: isBackgroundFinding(f),
   };
 }
 
@@ -257,5 +259,5 @@ async function addByHand(ctx, opportunityId, input) {
 }
 
 module.exports = {
-  LABELS, PRIORITY, checksFromResearch, syncChecks, listForOrganization, listForLead, priorityFor, reviewFinding, addByHand, present,
+  LABELS, PRIORITY, BOOKING_TYPES, ORDERING_TYPES, checksFromResearch, syncChecks, listForOrganization, listForLead, priorityFor, reviewFinding, addByHand, present,
 };

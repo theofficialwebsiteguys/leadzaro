@@ -222,6 +222,8 @@ router.post('/leads/:id/outreach-reason/notes', update, handle(async (ctx, req) 
 // Sales accepting a qualifier's handoff (ADR 0017).
 router.post('/leads/:id/accept', requirePermission('outreach.create'), handle((ctx, req) => workspace.acceptLead(ctx, req.params.id)));
 // AI drafts when AI is on and the user can send outreach; the standard template otherwise (V2).
+// The reasons a message can be built around, and the one in use (ADR 0022). Picking one goes through the draft calls.
+router.get('/leads/:id/reasons', requirePermission('outreach.read'), handle((ctx, req) => aiDraft.reasonsForLead(ctx, req.params.id, { followUp: req.query.for === 'follow-up' })));
 router.post('/leads/:id/draft-intro', requirePermission('outreach.read'), handle((ctx, req) => aiDraft.draft(ctx, req.params.id, req.body || {})));
 router.put('/leads/:id/email-draft', requirePermission('outreach.create'), handle((ctx, req) => introEmail.saveDraft(ctx, req.params.id, req.body || {})));
 

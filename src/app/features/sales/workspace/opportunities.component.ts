@@ -51,6 +51,7 @@ const CATEGORIES: { key: string; label: string }[] = [
               <div class="line"><strong>{{ f.label }}</strong>
                 <span [class]="'tag ' + tone(f)">{{ f.status === 'confirmed' ? 'Confirmed' : confidence(f) }}</span></div>
               <p class="obs">{{ f.observation }}</p>
+              @if (f.background) { <p class="note">Not used in messages: speed is different on every phone. Press “Looks right” to use it.</p> }
               @if (f.evidence.quote) { <p class="evidence">“{{ f.evidence.quote }}”</p> }
               @if (f.benefit || f.angle || f.suggestedService) {
                 <p class="ai">@if (f.suggestedService) { <span class="fit">Fits {{ f.suggestedService }}</span> }

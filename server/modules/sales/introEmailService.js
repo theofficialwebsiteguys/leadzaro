@@ -251,7 +251,12 @@ async function updateReason(ctx, opportunityId, input) {
     }].slice(-20);
   }
   if (previous !== reason) research.reasonBy = { userId: ctx.userId, at: now };
-  await opportunity.update({ outreachReason: reason || null, outreachEvidence: evidence || null, research });
+  // A reason someone writes is the one the next message is built around (ADR 0022).
+  const drafts = { ...(opportunity.drafts || {}) };
+  if (reason && previous !== reason) drafts.reason = { key: 'own', by: ctx.userId, at: now };
+  await opportunity.update({
+    outreachReason: reason || null, outreachEvidence: evidence || null, research, drafts,
+  });
   await recordAudit({
     organizationId: ctx.agencyId, actorUserId: ctx.userId, action: 'sales.outreach_reason_updated', targetType: 'Opportunity', targetId: opportunity.id, req: ctx.req,
   });
@@ -288,7 +293,7 @@ function sentence(text) {
  * subject, body, the evidence each part relies on, and warnings about
  * anything missing. The employee reviews, edits and presses Send.
  */
-async function draftIntro(ctx, opportunityId, input = {}) {
+async function draftIntro(ctx, opportunityId, input = {}, { opening: chosen = null } = {}) {
   const { opportunity, organization } = await load(ctx, opportunityId);
   if (opportunity.doNotContact) throw invalid('This business is marked do not contact, so no email is drafted.', 409, { code: 'do_not_contact' });
   const user = await User.findByPk(ctx.userId, { attributes: ['name', 'email', 'phone', 'preferences'] });
@@ -303,11 +308,12 @@ async function draftIntro(ctx, opportunityId, input = {}) {
   const myName = user?.name || '';
   const myFirst = myName.split(' ')[0] || myName;
   const company = ctx.agencyName || 'our team';
-  const reason = opportunity.outreachReason ? sentence(opportunity.outreachReason) : null;
-  const opening = openerFor(opportunity, organization);
+  // The reason picked on screen (ADR 0022), else the note saved on the deal.
+  const opening = chosen ? { text: chosen.text ? sentence(chosen.text) : null, fromNote: Boolean(chosen.fromNote) } : openerFor(opportunity, organization);
+  const reason = chosen ? opening.text : (opportunity.outreachReason ? sentence(opportunity.outreachReason) : null);
   const facts = observations(organization);
   const noWebsite = !organization.website || contactDiscovery.isSocialUrl(organization.website);
-  const unreachable = facts.some((f) => f.key === 'website_unreachable');
+  const unreachable = facts.some((f) => f.key === 'website_unreachable') && (!chosen || chosen.category === 'site_unreachable');
   const evidence = [];
   const warnings = [];
 
@@ -320,9 +326,9 @@ async function draftIntro(ctx, opportunityId, input = {}) {
   let opener;
   if (reason) {
     opener = opening.text || reason;
-    evidence.push({ label: 'Reason for outreach', value: opportunity.outreachReason, source: opportunity.outreachEvidence || 'Entered by an employee' });
+    evidence.push({ label: 'Reason for outreach', value: chosen ? reason : opportunity.outreachReason, source: chosen ? 'The reason you picked' : opportunity.outreachEvidence || 'Entered by an employee' });
     // The qualifier's note, word for word, was written for the team — say so, so it gets reworded.
-    if (opening.fromNote) warnings.push('The opening line is the qualifier’s note word for word. Reword it for the customer before sending.');
+    if (opening.fromNote) warnings.push('The opening line is your team’s note word for word. Reword it for the customer before sending.');
   } else {
     opener = `I’m reaching out to a few local businesses${organization.city ? ` in ${organization.city}` : ''} about their websites.`;
     warnings.push('No reason for outreach is saved yet, so the opening is general. Add a specific, supported reason for a better email.');

@@ -3,7 +3,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, map } from 'rxjs';
 import {
   BillingSummary, Brand, CatalogProduct, Channels, ContactPoint, ContactResearch, Conversation, ConversationCounts, DraftAdjust, FollowUpDraft, EmailDraft,
-  FindingsResponse, FunnelReport, Handoff, HandoffData, IntroDraft, KickoffAdmin, KickoffWorkStatus, LeadList, LeadNote, MessageTemplate, OutreachState, PastedItem,
+  FindingsResponse, FunnelReport, Handoff, HandoffData, IntroDraft, KickoffAdmin, KickoffWorkStatus, LeadList, LeadNote, LeadReasons, MessageTemplate, OutreachState, PastedItem, ReasonPick,
   PaymentRequest, Qualification, QueueItem, RenderedMessage, ResearchRunSummary, SalesPayment, SalesReport, SavedSearch, SessionNext,
   StripeClientMatches, StripeCustomer, StripeCustomerLink, StripeStatus, TodayData, UserRef, Workspace,
 } from '../models/sales.model';
@@ -109,10 +109,12 @@ export class SalesService {
   deleteSearch(id: string) { return this.send<{ searches: SavedSearch[] }>('delete', `/searches/${id}`); }
   dismissResult(placeId: string, undo = false) { return this.send<{ status: string }>('post', `/search-results/${encodeURIComponent(placeId)}/dismiss`, { undo }); }
   updateOutreachReason(id: string, body: { reason: string; evidence?: string }) { return this.send<{ outreachReason: string | null; outreachEvidence: string | null }>('put', `/leads/${id}/outreach-reason`, body); }
-  draftIntro(id: string, contactId: string | null = null, opts: { regenerate?: boolean; adjust?: DraftAdjust | null; template?: boolean } = {}) {
+  draftIntro(id: string, contactId: string | null = null, opts: { regenerate?: boolean; adjust?: DraftAdjust | null; template?: boolean; reason?: ReasonPick } = {}) {
     return this.send<IntroDraft>('post', `/leads/${id}/draft-intro`, { contactId, ...opts });
   }
-  draftFollowUp(id: string, opts: { regenerate?: boolean; adjust?: DraftAdjust | null } = {}) {
+  /** The reasons a message can be built around; picking one goes through the draft calls. */
+  reasons(id: string, followUp = false) { return this.get<LeadReasons>(`/leads/${id}/reasons`, followUp ? { for: 'follow-up' } : {}); }
+  draftFollowUp(id: string, opts: { regenerate?: boolean; adjust?: DraftAdjust | null; reason?: ReasonPick } = {}) {
     return this.send<FollowUpDraft>('post', `/leads/${id}/draft-follow-up`, opts);
   }
   // Opportunities (V2 Findings) and brands

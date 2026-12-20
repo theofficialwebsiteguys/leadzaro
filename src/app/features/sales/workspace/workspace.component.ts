@@ -316,6 +316,12 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     this.composerDialog.set({ channel, category });
   }
 
+  /** The Email button: a first email starts from the written intro and its reasons; later ones start blank. */
+  openEmail(): void {
+    const o = this.ws()?.opportunity;
+    if (o && !o.lastInteractionAt && !this.isClosed()) this.composeIntro(); else this.compose('email');
+  }
+
   /** The introduction email (ADR 0014): an editable draft from facts on file; nothing sends until Send. */
   composeIntro(): void {
     this.composerDialog.set({ channel: 'email', category: 'intro', intro: true });
@@ -368,7 +374,7 @@ export class WorkspaceComponent implements OnInit, OnDestroy {
     }
     switch (w.recommendation.key) {
       case 'add_contact': this.openAddContact(); break;
-      case 'first_contact': if (this.phone()) this.callViaLink(); else this.compose('email', 'intro'); break;
+      case 'first_contact': if (this.phone()) this.callViaLink(); else this.composeIntro(); break;
       case 'reply': this.compose(w.activities.find((a) => a.direction === 'inbound')?.channel === 'sms' ? 'sms' : 'email'); break;
       case 'schedule': this.openNext(); break;
       case 'overdue':

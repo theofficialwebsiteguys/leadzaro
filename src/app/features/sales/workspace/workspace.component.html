@@ -58,7 +58,7 @@
           </p>
         </div>
         <div class="contact-actions">
-          @if (email() && canContact()) { <button class="btn btn-outline btn-sm" (click)="compose('email')"><lz-icon name="mail" [size]="14" /> Email</button> }
+          @if (email() && canContact()) { <button class="btn btn-outline btn-sm" (click)="openEmail()"><lz-icon name="mail" [size]="14" /> Email</button> }
           @if (phone() && canContact()) {
             @if (w.channels.call.connected && w.permissions.send) {
               <button class="btn btn-outline btn-sm" (click)="call()"><lz-icon name="phone" [size]="14" /> Call</button>

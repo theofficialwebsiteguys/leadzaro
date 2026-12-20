@@ -5,8 +5,9 @@ import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { SalesService, actionKey } from '../../../core/services/sales.service';
 import { SettingsService } from '../../../core/services/settings.service';
-import { DraftAdjust, IntroDraft, MessageTemplate, PreviousEmail, TEMPLATE_CATEGORIES, UserRef, Workspace } from '../../../core/models/sales.model';
+import { DraftAdjust, IntroDraft, LeadReasons, MessageTemplate, PreviousEmail, ReasonPick, TEMPLATE_CATEGORIES, UserRef, Workspace } from '../../../core/models/sales.model';
 import { suggestDate, toLocalInput } from '../shared/sales-format';
+import { ReasonPickerComponent } from '../shared/reason-picker.component';
 
 const PLACEHOLDER = /\{\{\s*([a-z_]+)\s*\}\}/g;
 const BILLING_WORDS: Record<string, string> = { one_time: ' one-time', monthly: '/month', yearly: '/year' };
@@ -27,7 +28,7 @@ function price(cents: number | null, billing: string | null): string {
 @Component({
   selector: 'app-composer',
   standalone: true,
-  imports: [FormsModule, DatePipe, RouterLink],
+  imports: [FormsModule, DatePipe, RouterLink, ReasonPickerComponent],
   template: `
     <div class="composer">
       @if (channel() === 'email' && ws().channels.email.needsConnection) {
@@ -46,6 +47,12 @@ function price(cents: number | null, billing: string | null): string {
         @if (drafting()) { <p class="form-hint"><span class="spinner spinner-sm"></span> Writing a draft from the facts on file…</p> }
         @if (draftInfo()) { <p class="form-hint">{{ draftInfo() }}</p> }
         @for (w of warnings(); track w) { <div class="alert alert-warning">{{ w }}</div> }
+        @if (reasons()?.options?.length) {
+          <details class="reason">
+            <summary>Reason: <strong>{{ reasonLabel() || 'none picked' }}</strong> · change</summary>
+            <app-reason-picker [reasons]="reasons()" [busy]="drafting()" (picked)="generateDraft({ reason: $event })" />
+          </details>
+        }
         @if (origin() === 'ai') {
           <div class="ai-bar">
             <span><span class="ai-badge">✨ Written by AI</span> <span class="form-hint">from what we found — read it before sending</span></span>
@@ -198,6 +205,7 @@ function price(cents: number | null, billing: string | null): string {
       dl { display: grid; grid-template-columns: 140px 1fr; gap: 4px 10px; margin: 8px 0 4px; } dt { color: var(--text-muted); } dd { margin: 0; overflow-wrap: anywhere; } .src { color: var(--text-muted); } }
     .owner { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
     .ai-badge { background: var(--primary-50); color: var(--primary-dark); font-weight: 600; font-size: .8rem; border-radius: 999px; padding: 3px 10px; }
+    .reason { margin-bottom: 10px; font-size: .88rem; summary { cursor: pointer; color: var(--text-secondary); margin-bottom: 8px; } }
     .ai-bar { padding: 8px 10px; border-radius: 10px; background: var(--bg); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; align-items: center; }
     .ai-actions { display: inline-flex; gap: 10px; flex-wrap: wrap; }
     .link-btn { border: none; background: none; padding: 0; cursor: pointer; font: inherit; font-size: .75rem; color: var(--primary-dark); &:hover { text-decoration: underline; } &:disabled { opacity: .5; } }
@@ -256,6 +264,9 @@ export class ComposerComponent implements OnInit {
   readonly warnings = signal<string[]>([]);
   /** V2: who wrote the draft, and its versions for the other channels. */
   readonly origin = signal<'ai' | 'template' | null>(null);
+  /** The reasons on offer and the one the draft is built around (ADR 0022). */
+  readonly reasons = signal<LeadReasons | null>(null);
+  readonly reasonLabel = computed(() => { const r = this.reasons(); return r?.options.find((o) => o.key === r.selected)?.label ?? null; });
   readonly channelDrafts = signal<IntroDraft['channels']>(null);
   readonly copied = signal('');
   readonly otherChannels = computed(() => {
@@ -417,13 +428,14 @@ export class ComposerComponent implements OnInit {
   }
 
   /** A fresh, editable draft built only from facts on file (AI-written when AI is on). */
-  generateDraft(opts: { regenerate?: boolean; adjust?: DraftAdjust; template?: boolean } = {}): void {
+  generateDraft(opts: { regenerate?: boolean; adjust?: DraftAdjust; template?: boolean; reason?: ReasonPick } = {}): void {
     this.drafting.set(true);
     this.error.set('');
     const contactId = this.recipients().find((r) => r.value === this.recipient)?.contactId ?? null;
     this.sales.draftIntro(this.ws().opportunity.id, contactId, opts).subscribe({
       next: (draft) => {
         this.drafting.set(false);
+        this.reasons.set(draft.reasons ?? null);
         this.subject = draft.subject;
         this.body = draft.body;
         this.evidence.set(draft.evidence);
@@ -443,6 +455,7 @@ export class ComposerComponent implements OnInit {
     const contactId = this.recipients().find((r) => r.value === this.recipient)?.contactId ?? null;
     this.sales.draftIntro(this.ws().opportunity.id, contactId, {}).subscribe({
       next: (draft) => {
+        this.reasons.set(draft.reasons ?? null);
         this.evidence.set(draft.evidence);
         this.warnings.set(draft.warnings);
         this.origin.set(draft.origin ?? 'template');

@@ -65,6 +65,14 @@ function computeAutoScore({
 }
 
 const CONFIDENCE_WEIGHT = { confirmed: 1, likely: 0.8, possible: 0.4 };
+
+/**
+ * Kept on file but never a reason to contact someone by itself (ADR 0022):
+ * load speed differs by phone and connection, so one automatic test isn't a
+ * fact the owner would recognise. A person can confirm it to use it.
+ */
+const BACKGROUND_CATEGORIES = ['slow_mobile'];
+const isBackgroundFinding = (f) => BACKGROUND_CATEGORIES.includes(f.category) && f.status !== 'confirmed';
 const FREE_MAIL = /@(gmail|yahoo|hotmail|outlook|aol|icloud|live|msn|me)\./i;
 
 /**
@@ -84,7 +92,7 @@ function outreachPriority({
   if (isClient) return { score: 0, reasons: ['Already a client'] };
 
   // Opportunity strength: the strongest open finding, plus a little for each extra one.
-  const open = findings.filter((f) => f.status !== 'dismissed')
+  const open = findings.filter((f) => f.status !== 'dismissed' && !isBackgroundFinding(f))
     .map((f) => ({ ...f, weight: (f.priority || 0) * (f.status === 'confirmed' ? 1 : (CONFIDENCE_WEIGHT[f.confidence] ?? 0.5)) }))
     .sort((a, b) => b.weight - a.weight);
   let score = 0;
@@ -128,4 +136,6 @@ function outreachPriority({
   return { score: Math.max(0, Math.min(100, score)), reasons };
 }
 
-module.exports = { computeAutoScore, outreachPriority };
+module.exports = {
+  computeAutoScore, outreachPriority, isBackgroundFinding, CONFIDENCE_WEIGHT,
+};

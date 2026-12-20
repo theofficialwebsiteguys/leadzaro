@@ -8,7 +8,11 @@
  * Only findings a person confirmed, or automatic ones with confirmed/likely
  * confidence, are shown; dismissed and "possible" ones never are. What is
  * working is listed too, but only for things the crawl actually saw.
+ * Load speed is left out unless a person confirmed it (ADR 0022): one test
+ * rarely matches what the owner sees on their own phone.
  */
+const { isBackgroundFinding } = require('../../core/crm/scoring');
+
 const SHOWN_CONFIDENCE = ['confirmed', 'likely'];
 
 const ISSUES = {
@@ -34,7 +38,7 @@ const ISSUES = {
   },
   slow_mobile: {
     key: 'speed', label: 'Fast on phones',
-    detail: (c, f) => `Google’s PageSpeed test scored your site ${f.evidence?.value ?? 'low'}/100 on mobile. Slow pages lose visitors before they finish loading.`,
+    detail: () => 'Your site can be slow to open on a phone, and some visitors leave before it finishes.',
   },
   no_contact_form: {
     key: 'contact', label: 'Easy to contact',
@@ -62,7 +66,7 @@ const ISSUES = {
 
 function shown(finding) {
   if (!ISSUES[finding.category]) return false;
-  if (finding.status === 'dismissed') return false;
+  if (finding.status === 'dismissed' || isBackgroundFinding(finding)) return false;
   return finding.status === 'confirmed' || SHOWN_CONFIDENCE.includes(finding.confidence);
 }
 
@@ -95,13 +99,11 @@ function buildPresenceReview({ name, outcome = null, checkedAt = null, findings 
   const site = outcome?.website;
   if (site?.status === 'ok') {
     const signals = outcome.site?.signals || {};
-    const speed = outcome.site?.pageSpeed;
     const anyFinding = (category) => findings.some((f) => f.category === category);
     const good = (key, label, detail) => { if (!taken.has(key)) { taken.add(key); checks.push({ key, label, passed: true, detail }); } };
     good('has_website', 'A website of your own', 'You have your own website, so customers can find you beyond your Google listing.');
     if (site.secure === true) good('secure', 'Secure connection', 'Your site uses a secure (https) connection.');
     if (signals.viewport) good('mobile', 'Works well on phones', 'Your homepage is set up for phone screens.');
-    if (speed?.ok && speed.score >= 50) good('speed', 'Fast on phones', `Google’s PageSpeed test scored your site ${speed.score}/100 on mobile.`);
     if (!anyFinding('no_contact_form') && (site.pagesChecked || 0) > 0) good('contact', 'Easy to contact', 'Customers can reach you from your website.');
     if ((signals.booking || []).length) good('booking', 'Online booking', 'Customers can book with you online.');
     if ((signals.ordering || []).length || (signals.ecommerce || []).length) good('ordering', 'Online ordering', 'Customers can order from you online.');
