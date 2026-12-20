@@ -67,9 +67,9 @@ function checksFromResearch(organization, result, { pageSpeed = null } = {}) {
   });
 
   if (!site.url || site.status === 'none') {
-    add('no_website', 'no_website', `No website is listed on their Google profile${result.searched ? ', and none turned up in a web search' : ''}. That doesn’t prove they have none.`, {
-      checks: ['google_listing'].concat(result.searched ? ['web_search'] : []),
-    }, result.searched ? 'likely' : 'possible');
+    add('no_website', 'no_website', `No website is listed on their Google profile${result.onList ? ', or on the public business list we check' : ''}. That doesn’t prove they have none.`, {
+      checks: ['google_listing'].concat(result.onList ? ['business_list'] : []),
+    }, result.onList ? 'likely' : 'possible');
     return out;
   }
   if (site.status === 'social_only') {

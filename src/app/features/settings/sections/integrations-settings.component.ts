@@ -7,7 +7,7 @@ import { IconComponent } from '../../../shared/icon/icon.component';
 import { NamecheapConnectionComponent } from '../namecheap-connection/namecheap-connection.component';
 
 const ICONS: Record<string, string> = {
-  stripe: 'card', email: 'mail', twilio: 'phone', namecheap: 'globe', google_places: 'search',
+  stripe: 'card', email: 'mail', twilio: 'phone', namecheap: 'globe', google_places: 'search', business_list: 'list',
 };
 
 /**

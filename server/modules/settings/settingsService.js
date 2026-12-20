@@ -368,6 +368,27 @@ async function getIntegrations(ctx) {
     diagnostics: null,
   };
 
+  // Free open data (ADR 0023). The credit line is required by its licences.
+  // eslint-disable-next-line global-require
+  const list = await require('../research/openPlacesService').summary();
+  const businessListCard = {
+    key: 'business_list',
+    name: 'Public business list',
+    scope: 'workspace',
+    purpose: 'Finds Facebook pages and emails that a business’s own website doesn’t show. Free open data: © Overture Maps Foundation (overturemaps.org), including places from Foursquare Labs, Inc. (Apache License 2.0).',
+    state: !list.enabled ? 'not_connected' : (list.problem ? 'attention' : 'connected'),
+    account: null,
+    mode: null,
+    detail: !list.enabled ? 'Turned off on the server.' : [
+      list.areas ? `${list.businesses.toLocaleString('en-US')} businesses on hand in the ${list.areas} area${list.areas === 1 ? '' : 's'} you’ve searched.` : 'Loads by itself the first time you search an area.',
+      list.problem ? 'The last area couldn’t be loaded; it’s tried again the next time it’s needed.' : 'Updated monthly.',
+    ].join(' '),
+    lastActivityAt: list.loadedAt,
+    lastActivityLabel: list.loadedAt ? 'Last loaded' : null,
+    manage: 'none',
+    diagnostics: null,
+  };
+
   // Per-user Gmail (ADR 0015): each person connects their own mailbox in My account.
   const emailCard = channels.email.perUser ? {
     key: 'email',
@@ -421,7 +442,7 @@ async function getIntegrations(ctx) {
 
   return {
     canManage: admin,
-    items: [stripeCard, emailCard, smsCard, namecheapCard, leadSearchCard],
+    items: [stripeCard, emailCard, smsCard, namecheapCard, leadSearchCard, businessListCard],
     setupSteps: admin ? {
       stripe: {
         env: ['STRIPE_PROVIDER=live', 'STRIPE_SECRET_KEY=rk_test_… (then rk_live_…)', 'STRIPE_WEBHOOK_SECRET=whsec_…'],

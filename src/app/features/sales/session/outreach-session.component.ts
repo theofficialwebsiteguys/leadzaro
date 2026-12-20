@@ -11,10 +11,11 @@ import { NavCountsService } from '../../../core/services/nav-counts.service';
 import { CrmService } from '../../../core/services/crm.service';
 import { beforeSignoff } from '../shared/before-signoff';
 import { ReasonPickerComponent } from '../shared/reason-picker.component';
+import { FindContactComponent } from '../shared/find-contact.component';
 
 type ManualKind = 'facebook' | 'instagram' | 'contact_form';
 type Channel = 'email' | ManualKind;
-interface ManualChannel { kind: ManualKind; label: string; url: string; confirmed: boolean }
+interface ManualChannel { kind: ManualKind; label: string; url: string; confirmed: boolean; point: ContactPoint }
 
 const LABELS: Record<ManualKind, string> = { facebook: 'Facebook', instagram: 'Instagram', contact_form: 'Contact form' };
 const RANK: Record<string, number> = { confirmed: 3, likely: 2, possible: 1 };
@@ -51,7 +52,7 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
 @Component({
   selector: 'app-outreach-session',
   standalone: true,
-  imports: [FormsModule, RouterLink, ComposerComponent, IconComponent, RelativeDayPipe, ReasonPickerComponent],
+  imports: [FormsModule, RouterLink, ComposerComponent, IconComponent, RelativeDayPipe, ReasonPickerComponent, FindContactComponent],
   template: `
     <div class="page session">
       <header class="runbar">
@@ -128,28 +129,58 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
 
               <h3>Reach them by</h3>
               <ul class="reach">
-                @if (emailAddress(); as e) { <li><span class="k">Email</span><span class="v">{{ e }}</span></li> }
+                @if (emailAddress(); as e) {
+                  <li><span class="k">Email</span><span class="v">{{ e }}</span></li>
+                }
                 @for (m of manual(); track m.kind) {
-                  <li><span class="k">{{ m.label }}</span><a class="v" [href]="m.url" target="_blank" rel="noopener">Open ↗</a>@if (!m.confirmed) { <span class="unsure">check it’s theirs</span> }</li>
+                  <li><span class="k">{{ m.label }}</span><a class="v" [href]="m.url" target="_blank" rel="noopener">{{ m.confirmed ? 'Open' : 'Look at it' }} ↗</a>
+                    @if (!m.confirmed && m.kind !== channel()) { <span class="unsure">check it’s theirs</span> }</li>
                 }
                 @if (one.business.phone) { <li><span class="k">Phone</span><span class="v">{{ one.business.phone }}</span></li> }
               </ul>
+              @if (channels().length) {
+                @if (finding()) {
+                  <div class="add-way"><app-find-contact [opportunityId]="one.opportunity.id" [name]="one.business.name" [city]="one.business.city" [state]="one.business.state" (saved)="foundWay($event)">
+                    <button type="button" class="btn btn-ghost btn-sm" (click)="finding.set(false)">Close</button></app-find-contact></div>
+                } @else { <button type="button" class="add-link" (click)="finding.set(true)">+ Add another way to reach them</button> }
+              }
               <a class="more" [routerLink]="['/app/leads', one.opportunity.id]">Details, evidence and edits →</a>
             </section>
 
             <!-- The message -->
             <section class="card msg">
-              <div class="tabs" role="tablist" aria-label="How to reach them">
-                @for (c of channels(); track c) {
-                  <button type="button" role="tab" [class.on]="channel() === c" [attr.aria-selected]="channel() === c" (click)="channel.set(c)">{{ channelLabel(c) }}</button>
-                }
-              </div>
+              @if (channels().length) {
+                <div class="tabs" role="tablist" aria-label="How to reach them">
+                  @for (c of channels(); track c) {
+                    <button type="button" role="tab" [class.on]="channel() === c" [attr.aria-selected]="channel() === c" (click)="channel.set(c)">{{ channelLabel(c) }}</button>
+                  }
+                </div>
+              }
 
-              @if (drafting()) {
+              @if (!channels().length) {
+                <div class="no-way">
+                  <h2>No way to reach them yet</h2>
+                  <p class="muted">Find their page or email and they’re ready to contact, or send them back with the buttons below.</p>
+                  <app-find-contact [opportunityId]="one.opportunity.id" [name]="one.business.name" [city]="one.business.city" [state]="one.business.state" (saved)="foundWay($event)" />
+                </div>
+              }
+              @if (toCheck(); as p) {
+                <div class="check" role="group" aria-label="Check this is theirs">
+                  <div><strong>{{ p.kind === 'email' ? 'Is ' + p.value + ' theirs?' : 'Is this ' + channelLabel(channel()) + ' page theirs?' }}</strong>
+                    <p>{{ p.evidence || 'Found by research, but not confirmed.' }}</p></div>
+                  <div class="row">
+                    @if (p.kind !== 'email' && p.url) { <a class="btn btn-outline btn-sm" [href]="p.url" target="_blank" rel="noopener">Look at it ↗</a> }
+                    <button type="button" class="btn btn-primary btn-sm" (click)="check(p, 'confirm')" [disabled]="checking()">Yes, use it</button>
+                    <button type="button" class="btn btn-ghost btn-sm" (click)="check(p, 'reject')" [disabled]="checking()">Not theirs</button>
+                  </div>
+                </div>
+              }
+
+              @if (drafting() && channels().length) {
                 <p class="ai-line"><span class="spinner spinner-sm"></span> Writing a message for {{ one.business.name }}…</p>
               }
               @if (draft(); as d) {
-                @if (!drafting()) {
+                @if (!drafting() && channels().length) {
                   <div class="ai-line">
                     @if (d.origin === 'ai') { <span class="ai-badge">✨ Written by AI</span><span class="muted">around {{ reasonLabel() ? '“' + reasonLabel() + '”' : 'what we know' }}. Read it before sending.</span> }
                     @else { <span class="muted">Standard template (AI is off or over budget)</span> }
@@ -162,10 +193,12 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
                 }
               }
 
-              @if (channel() === 'email') {
+              @if (!channels().length) {
+                <!-- nothing to write to yet -->
+              } @else if (channel() === 'email') {
                 @if (draft(); as d) {
                   @for (v of [version()]; track v) {
-                    <app-composer [ws]="one" [intro]="!followUps" [compact]="true" channel="email" [preset]="{ subject: d.subject, body: d.body }" [replyTo]="threadWith()" [addLine]="reviewLine()" (sent)="sentEmail()" />
+                    <app-composer [ws]="one" [intro]="!followUps" [compact]="true" channel="email" [preset]="{ subject: d.subject, body: d.body }" [replyTo]="threadWith()" [addLine]="reviewLine()" [waitingFor]="toCheck()?.value ?? null" (sent)="sentEmail()" />
                   }
                 }
               } @else {
@@ -218,6 +251,11 @@ function best(points: ContactPoint[], kind: string): ContactPoint | undefined {
     .unsure { margin-left: 8px; font-size: .72rem; color: var(--warning-text); background: var(--warning-bg); border-radius: 999px; padding: 1px 8px; }
     .reach { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: .9rem;
       li { display: flex; align-items: center; gap: 10px; } .k { width: 96px; flex: none; color: var(--text-muted); font-size: .8rem; } .v { overflow-wrap: anywhere; } }
+    .add-way { margin-top: 12px; }
+    .add-link { margin-top: 10px; align-self: flex-start; border: none; background: none; padding: 0; cursor: pointer; font: inherit; font-size: .82rem; color: var(--primary-dark); &:hover { text-decoration: underline; } }
+    .check { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px 14px; border-radius: 10px; background: var(--warning-bg); color: var(--warning-text); font-size: .875rem;
+      > div:first-child { flex: 1; min-width: 220px; } strong { overflow-wrap: anywhere; } p { margin: 2px 0 0; font-size: .8rem; } .row { margin-top: 0; } }
+    .no-way { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; h2 { margin: 0; font-size: 1.05rem; } p { margin: 0; } }
     .more { margin-top: 20px; font-size: .82rem; }
     .stand { margin: 0 0 4px; font-weight: 600; color: var(--text-primary); }
     .last { margin-top: 6px; font-size: .84rem; summary { cursor: pointer; color: var(--primary); } p { margin: 6px 0 0; white-space: pre-wrap; color: var(--text-secondary); background: var(--bg); border-radius: 8px; padding: 8px 10px; } }
@@ -299,8 +337,21 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
 
   readonly manual = computed<ManualChannel[]>(() => (['facebook', 'instagram', 'contact_form'] as ManualKind[]).flatMap((kind) => {
     const p = best(this.points(), kind);
-    return p ? [{ kind, label: LABELS[kind], url: messageUrl(kind, p), confirmed: p.confidence === 'confirmed' }] : [];
+    // Straight to the message box once it's known to be theirs; until then, the page itself so it can be checked.
+    const confirmed = p?.confidence === 'confirmed';
+    return p ? [{ kind, label: LABELS[kind], url: confirmed ? messageUrl(kind, p) : p.url || p.value, confirmed, point: p }] : [];
   }));
+
+  /** Adding a way to reach them by hand, and saving "theirs" / "not theirs". */
+  readonly finding = signal(false);
+  readonly checking = signal(false);
+  /** The address or page on the open tab, when nobody has said yet that it is theirs. */
+  readonly toCheck = computed<ContactPoint | null>(() => {
+    if (this.channel() !== 'email') return this.manual().find((m) => m.kind === this.channel() && !m.confirmed)?.point ?? null;
+    const p = best(this.points(), 'email');
+    // An address from their own website is already in use; only one that isn't waits for a yes.
+    return p && p.confidence !== 'confirmed' && !p.isPrimary && p.value !== this.ws()?.business.email ? p : null;
+  });
 
   /** Only the ways they can actually be reached, email first. */
   readonly channels = computed<Channel[]>(() => [...(this.emailAddress() ? ['email' as Channel] : []), ...this.manual().map((m) => m.kind)]);
@@ -372,7 +423,7 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
         this.reset(w);
         this.points.set(p.contactPoints);
         this.reasons.set(r);
-        this.channel.set(this.channels()[0] ?? 'email');
+        this.channel.set(this.bestChannel());
         this.busy.set(false);
         this.loadDraft({});
       },
@@ -474,6 +525,46 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
   redraft(adjust: DraftAdjust | null): void { this.loadDraft({ regenerate: true, adjust }); }
 
   channelLabel(c: Channel): string { return c === 'email' ? 'Email' : LABELS[c]; }
+  /** Start on a way we're sure of when there is one; otherwise the first there is. */
+  private bestChannel(): Channel {
+    const sure = this.channels().find((c) => (c === 'email' ? !this.unsureEmail() : this.manualFor(c)?.confirmed));
+    return sure ?? this.channels()[0] ?? 'email';
+  }
+
+  private unsureEmail(): boolean {
+    const p = best(this.points(), 'email');
+    return Boolean(p && p.confidence !== 'confirmed' && !p.isPrimary && p.value !== this.ws()?.business.email);
+  }
+
+  check(p: ContactPoint, action: 'confirm' | 'reject'): void {
+    const w = this.ws();
+    if (!w || this.checking()) return;
+    this.checking.set(true);
+    this.sales.reviewContactPoint(w.opportunity.id, p.id, action).subscribe({
+      next: (res) => { this.checking.set(false); if (this.ws()?.opportunity.id === w.opportunity.id) this.usePoints(res.contactPoints, action === 'reject'); },
+      error: (e) => { this.checking.set(false); this.error.set(e?.error?.message || 'Couldn’t save that. Try again.'); },
+    });
+  }
+
+  /** A way to reach them was pasted in: use it straight away. */
+  foundWay(points: ContactPoint[]): void {
+    const before = this.channels().length;
+    this.usePoints(points, before === 0);
+    if (this.channels().length) this.finding.set(false);
+  }
+
+  /** Takes the updated contact list, keeps the email field in step with it, and leaves a tab that no longer exists. */
+  private usePoints(points: ContactPoint[], moveOn: boolean): void {
+    this.points.set(points);
+    const main = points.find((p) => p.kind === 'email' && p.status === 'active' && p.isPrimary)?.value ?? null;
+    this.ws.update((w) => {
+      if (!w) return w;
+      const gone = points.some((p) => p.kind === 'email' && p.status === 'rejected' && p.value === w.business.email);
+      return { ...w, business: { ...w.business, email: gone ? main : w.business.email || main } };
+    });
+    if (moveOn && (!this.channels().includes(this.channel()) || !this.channels().length)) this.channel.set(this.bestChannel());
+  }
+
   manualFor(c: Channel): ManualChannel | undefined { return this.manual().find((m) => m.kind === c); }
 
   place(w: Workspace): string {
@@ -520,6 +611,8 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
     const id = this.ws()?.opportunity.id;
     if (!id) return;
     this.busy.set(true);
+    // They looked at the page and sent the message there, so it's theirs.
+    if (!m.confirmed) this.sales.reviewContactPoint(id, m.point.id, 'confirm').subscribe({ error: () => undefined });
     const text = (this.manualText[m.kind] ?? '').trim();
     this.sales.logOutcome(id, {
       channel: m.kind, outcome: 'sent', note: text ? `${m.label} message: ${text}`.slice(0, 5000) : `Sent a ${m.label} message`, idempotencyKey: actionKey(),
@@ -548,6 +641,8 @@ export class OutreachSessionComponent implements OnInit, OnDestroy {
     this.fu.set(null);
     this.manualText = {};
     this.opened.set(null);
+    this.finding.set(false);
+    this.checking.set(false);
     this.reviewUrl.set(null);
     this.reviewCopied.set(false);
     this.reviewNote.set('');

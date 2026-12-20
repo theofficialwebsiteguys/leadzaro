@@ -20,7 +20,7 @@ const { sequelize, ApiUsageEvent, Organization } = require('../../models');
 
 const DEFAULT_BUDGETS = {
   monthly: {
-    brave: 5, serper: 2.5, anthropic: 20, google_places: 0, email_verify: 5,
+    anthropic: 20, google_places: 0, email_verify: 5,
   },
   daily: 1.5,
   perBusiness: 0.02,
@@ -89,25 +89,6 @@ async function reserve({
   });
 }
 
-/** The `spend(provider, operation, costMicros)` callback the research engine asks before each paid call. */
-function spenderFor({
-  agencyOrganizationId, organizationId = null, researchRunId = null, userId = null,
-}) {
-  return async (provider, operation, costMicros) => {
-    try {
-      const res = await reserve({
-        agencyOrganizationId, provider, operation, costMicros, organizationId, researchRunId, userId,
-      });
-      return res.ok;
-    } catch (err) {
-      // If the ledger can't be written, the paid call is not made.
-      // eslint-disable-next-line no-console
-      console.error(`[usage] could not record ${provider} ${operation}: ${err.name}`);
-      return false;
-    }
-  };
-}
-
 /** This month's spend per provider against its budget, for settings and reports. */
 async function monthSummary(agencyOrganizationId) {
   const agency = await Organization.findByPk(agencyOrganizationId, { attributes: ['id', 'settings'] });
@@ -131,5 +112,5 @@ async function monthSummary(agencyOrganizationId) {
 }
 
 module.exports = {
-  DEFAULT_BUDGETS, budgetsFor, reserve, spenderFor, monthSummary,
+  DEFAULT_BUDGETS, budgetsFor, reserve, monthSummary,
 };

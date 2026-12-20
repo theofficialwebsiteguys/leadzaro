@@ -273,7 +273,7 @@
                     @if (lead.website) { <a [href]="lead.website" target="_blank" rel="noopener" class="website-link"><lz-icon name="globe" [size]="13" /> {{ host(lead.website) }}</a> }
                     @else { <span class="no-website-badge">No website listed</span> }
                     @if (c?.facebookUrl) { <a [href]="c!.facebookUrl" target="_blank" rel="noopener" class="fb-link">Facebook ↗</a> }
-                    @else { <a [href]="facebookSearchUrl(lead.name, lead.city)" target="_blank" rel="noopener" class="fb-link muted-link" title="Search Facebook for this business">Search Facebook ↗</a> }
+                    @else { <a [href]="findPageUrl(lead.name, lead.city, lead.state)" target="_blank" rel="noopener" class="fb-link muted-link" title="Google their Facebook or Instagram page">Find their page ↗</a> }
                   </td>
 
                   <td class="col-email">
@@ -286,7 +286,7 @@
                         <span [class]="'tag ' + discoveryTones[c.status]" [title]="c.summary || ''">{{ discoveryLabels[c.status] }}</span>
                       }
                     } @else {
-                      <span class="text-muted text-xs" title="Adding a business to outreach researches it: their website, then a web search for what’s missing">Found when added</span>
+                      <span class="text-muted text-xs" title="Adding a business to outreach researches it: their website, then the public business list for what’s missing">Found when added</span>
                     }
                   </td>
 
@@ -332,16 +332,10 @@
                     <td colspan="6">
                       <div class="fix">
                         <p class="fix-title">Research couldn’t find a way to reach {{ lead.name }}.</p>
-                        <p class="text-sm text-muted">Look them up on <a [href]="facebookSearchUrl(lead.name, lead.city)" target="_blank" rel="noopener">Facebook ↗</a> or Google (the G beside the name), then paste what you find: an email, their page address, or their whole About section. Leadzaro keeps the parts it can use.</p>
-                        <textarea class="form-control" rows="3" [ngModel]="fixText()" (ngModelChange)="fixText.set($event)" [attr.aria-label]="'Contact details for ' + lead.name" placeholder="e.g. hello@theirshop.com or facebook.com/theirpage"></textarea>
-                        <div class="fix-actions">
-                          <button type="button" class="btn btn-primary btn-sm" [disabled]="!fixText().trim() || fixBusy()" (click)="saveFix(lead)">
-                            @if (fixBusy()) { <span class="spinner spinner-sm"></span> } Save and add to Reach out
-                          </button>
+                        <app-find-contact [opportunityId]="opportunityFor()[lead.id]" [name]="lead.name" [city]="lead.city" [state]="lead.state" saveLabel="Save and add to Reach out" [note]="fixMsg()" (saved)="fixSaved(lead)">
                           <button type="button" class="btn btn-ghost btn-sm" [disabled]="fixBusy()" (click)="notFitAdded(lead)">Not a fit</button>
                           <button type="button" class="btn btn-ghost btn-sm" (click)="fixOpen.set(null)">Later</button>
-                          @if (fixMsg()) { <span class="text-sm fix-msg" role="status">{{ fixMsg() }}</span> }
-                        </div>
+                        </app-find-contact>
                       </div>
                     </td>
                   </tr>

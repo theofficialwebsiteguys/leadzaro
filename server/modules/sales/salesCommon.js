@@ -4,6 +4,8 @@ const { parse: parseDomain } = require('tldts');
 const { env } = require('../../core/config/env');
 const { getStripeAdapter } = require('../../core/integrations/stripe/stripeAdapter');
 const { sensitiveDataProblem } = require('../clients/sensitiveData');
+// "Joe's Plumbing, LLC" and "joes plumbing" compare equal; very short names never match.
+const { nameKey } = require('../../core/text/nameKey');
 
 function invalid(message, statusCode = 422, extra = {}) {
   const err = new Error(message);
@@ -57,17 +59,6 @@ function registrableDomain(value) {
   return parsed.domain || null;
 }
 
-/** "Joe's Plumbing, LLC" and "joes plumbing" compare equal; very short names never match. */
-function nameKey(name) {
-  const cleaned = String(name || '').toLowerCase()
-    .replace(/&/g, ' and ')
-    .replace(/['’]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .replace(/\b(the|llc|inc|co|corp|corporation|company|ltd|pllc|pc)\b/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return cleaned.length >= 4 ? cleaned : null;
-}
 
 const FREE_EMAIL_DOMAINS = new Set(['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'aol.com', 'icloud.com', 'live.com', 'msn.com', 'comcast.net', 'me.com']);
 

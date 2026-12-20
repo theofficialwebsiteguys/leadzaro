@@ -541,6 +541,4 @@
   &.st-needs_contact, &.st-sent_back { background: var(--warning-bg); color: var(--warning-text); } }
 .fix-row td { background: var(--bg); }
 .fix { max-width: 640px; display: grid; gap: 8px; padding: 4px 0;
-  .fix-title { margin: 0; font-weight: 600; } p { margin: 0; }
-  .fix-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .fix-msg { color: var(--text-secondary); } }
+  .fix-title { margin: 0; font-weight: 600; } p { margin: 0; } }

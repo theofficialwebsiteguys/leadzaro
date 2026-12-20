@@ -1,13 +1,13 @@
 'use strict';
 
-const crypto = require('node:crypto');
-const { Op } = require('sequelize');
-const { Organization, ResearchRun, ContactPoint } = require('../../models');
-const { defineJob, enqueue } = require('../../core/jobs/queue');
-const { spenderFor } = require('../../core/usage/usageService');
-const { getSearchProvider } = require('../../core/integrations/search/searchAdapter');
+const { Op, QueryTypes } = require('sequelize');
+const {
+  sequelize, Organization, ResearchRun, ContactPoint, Opportunity, Lead,
+} = require('../../models');
+const { defineJob, scheduleJob, enqueue } = require('../../core/jobs/queue');
 const { researchBusiness } = require('./researchEngine');
 const contactPoints = require('./contactPointService');
+const openPlaces = require('./openPlacesService');
 const findings = require('./findingsService');
 const pagespeed = require('../../core/integrations/pagespeed/pagespeedAdapter');
 const usage = require('../../core/usage/usageService');
@@ -18,13 +18,14 @@ const analysis = require('./analysisService');
  * Automated research for one business (Leadzaro V2, ADR 0019).
  *
  * A durable job ("research.business", one at a time per business) runs the
- * engine: the Google listing, their website, then web search only for what's
- * missing, with every paid call checked against the budgets. Findings are
- * stored as ContactPoints with their evidence and confidence, and the older
+ * engine: the Google listing, their website, then the public business list
+ * (ADR 0023) for what's missing. Findings are stored as ContactPoints with their evidence and confidence, and the older
  * emailDiscovery record is kept up to date so existing screens keep working.
  */
 
 const JOB = 'research.business';
+const CATCH_UP_JOB = 'research.catch_up';
+const CATCH_UP_LIMIT = 60; // a night, one after the other
 const STALE_RUN_MS = 10 * 60 * 1000;
 const RANK = { confirmed: 3, likely: 2, possible: 1 };
 
@@ -55,15 +56,31 @@ function factsFor(organization) {
     website: organization.website,
     phone: organization.phone,
     category: organization.category,
+    email: organization.email,
     facebookUrl: organization.facebookUrl,
   };
 }
 
 /**
+ * Where a business is, for the public business list: the position Google gave
+ * with the lead, or, for one added by hand, roughly its town (any other lead there).
+ */
+async function positionFor(organization) {
+  const attributes = ['latitude', 'longitude'];
+  const placed = { latitude: { [Op.ne]: null }, longitude: { [Op.ne]: null } };
+  const opportunity = await Opportunity.findOne({ where: { organizationId: organization.id, sourceLeadId: { [Op.ne]: null } }, attributes: ['sourceLeadId'], order: [['createdAt', 'DESC']] });
+  const own = opportunity ? await Lead.findOne({ where: { id: opportunity.sourceLeadId, ...placed }, attributes }) : null;
+  if (own) return { lat: Number(own.latitude), lng: Number(own.longitude) };
+  if (!organization.city || !organization.state) return null;
+  const nearby = await Lead.findOne({ where: { city: organization.city, state: organization.state, ...placed }, attributes });
+  return nearby ? { lat: Number(nearby.latitude), lng: Number(nearby.longitude), approximate: true } : null;
+}
+
+/**
  * The engine's result in the shape of the older discovery record
  * (contactDiscoveryService.present/applyResult). An email found on their
- * own site fills the email field as before; one found only by web search
- * waits for a person to confirm it.
+ * own site fills the email field as before; one from the public business
+ * list waits for a person to confirm it.
  */
 function toLegacy(result, { facebookUrl = null } = {}) {
   const now = new Date().toISOString();
@@ -116,12 +133,9 @@ function toLegacy(result, { facebookUrl = null } = {}) {
 }
 
 /** Runs the engine for a business that isn't saved yet (search results). */
-async function researchFacts(facts, { agencyId, userId = null }) {
-  const runKey = crypto.randomUUID(); // groups this check's spend for the per-business budget
-  const result = await limited(() => researchBusiness(facts, {
-    search: getSearchProvider(),
-    spend: spenderFor({ agencyOrganizationId: agencyId, researchRunId: runKey, userId }),
-  }));
+async function researchFacts(facts) {
+  // Someone is waiting on screen, so an area that is still loading isn't waited for long.
+  const result = await limited(() => researchBusiness(facts, { lookup: (f) => openPlaces.lookup(f, { waitMs: 8000 }) }));
   return { result, legacy: toLegacy(result, { facebookUrl: null }) };
 }
 
@@ -164,7 +178,6 @@ async function storeResult(organization, result, {
         } : null,
       },
       summary: result.outcome.summary,
-      costMicros: result.costMicros,
       finishedAt: new Date(),
     });
   }
@@ -183,12 +196,8 @@ async function runJob({
   }
   if (run) await run.update({ status: 'running', startedAt: new Date() });
   try {
-    const result = await limited(() => researchBusiness(factsFor(organization), {
-      search: getSearchProvider(),
-      spend: spenderFor({
-        agencyOrganizationId: agencyId, organizationId, researchRunId: run?.id || null, userId,
-      }),
-    }));
+    const facts = { ...factsFor(organization), position: await positionFor(organization) };
+    const result = await limited(() => researchBusiness(facts, { lookup: openPlaces.lookup }));
     // Optional mobile speed check (free with a key), only for a site we could read.
     let pageSpeed = null;
     if (pagespeed.configured() && result.website?.status === 'ok') {
@@ -206,7 +215,8 @@ async function runJob({
       agencyId, run, userId, trigger, pageSpeed,
     });
     // AI wording for the opportunities (when AI is on and within budget). Never fails the job.
-    if (ai.configured()) {
+    // The nightly catch-up spends nothing on businesses it still can't reach.
+    if (ai.configured() && (trigger !== 'catch_up' || result.outcome.contactable)) {
       const analysed = await analysis.analyze(organization, { agencyId, userId }).catch((err) => ({ ok: false, reason: 'error', message: err.message }));
       const step = {
         key: 'analysis',
@@ -229,7 +239,42 @@ async function runJob({
   }
 }
 
-defineJob(JOB, runJob, { concurrency: 2, retryLimit: 1, expireInSeconds: 180 });
+defineJob(JOB, runJob, { concurrency: 2, retryLimit: 1, expireInSeconds: 300 });
+
+/**
+ * Nightly: looks again for a way to reach open businesses that have none.
+ * Covers the ones researched before the public business list existed, and
+ * tries everyone else again once a month, as the list is updated.
+ */
+async function catchUp({ limit = CATCH_UP_LIMIT } = {}) {
+  // eslint-disable-next-line global-require
+  const { outreachSql } = require('../sales/sessionService');
+  const stuck = await sequelize.query(`
+    SELECT g."id" AS "organizationId", o."agencyOrganizationId" AS "agencyId", MAX(o."updatedAt") AS "updatedAt"
+    FROM "Opportunities" o JOIN "Organizations" g ON g."id" = o."organizationId" AND g."managingAgencyOrganizationId" = o."agencyOrganizationId"
+    WHERE o."deletedAt" IS NULL AND o."archivedAt" IS NULL AND o."doNotContact" = false AND o."isTest" = false AND g."type" <> 'client'
+      AND ${outreachSql('o', 'g').needs_contact}
+      AND NOT EXISTS (SELECT 1 FROM "ResearchRuns" r WHERE r."organizationId" = g."id"
+        AND (r."createdAt" > now() - interval '1 day' OR (r."createdAt" > now() - interval '30 days' AND r."steps" @> '[{"key":"list","status":"done"}]')))
+    GROUP BY g."id", o."agencyOrganizationId" ORDER BY "updatedAt" DESC LIMIT :limit`, { replacements: { limit }, type: QueryTypes.SELECT });
+  let found = 0;
+  for (const { organizationId, agencyId } of stuck) {
+    // eslint-disable-next-line no-await-in-loop
+    const run = await ResearchRun.create({
+      agencyOrganizationId: agencyId, organizationId, trigger: 'catch_up', status: 'queued',
+    });
+    // eslint-disable-next-line no-await-in-loop
+    await runJob({
+      runId: run.id, organizationId, agencyId, trigger: 'catch_up',
+    }).catch(() => {}); // recorded on the run; the next one still goes ahead
+    // eslint-disable-next-line no-await-in-loop
+    if ((await run.reload()).outcome?.contactable) found += 1;
+  }
+  return { checked: stuck.length, found };
+}
+
+defineJob(CATCH_UP_JOB, () => catchUp(), { concurrency: 1, retryLimit: 0, expireInSeconds: 3000 });
+scheduleJob(CATCH_UP_JOB, '15 9 * * *');
 
 /**
  * Marks the business as being checked and queues a research run. A run
@@ -265,5 +310,5 @@ async function latestRun(organizationId) {
 }
 
 module.exports = {
-  JOB, startResearch, runJob, researchFacts, storeResult, toLegacy, latestRun, factsFor,
+  JOB, startResearch, runJob, catchUp, researchFacts, storeResult, toLegacy, latestRun, factsFor,
 };

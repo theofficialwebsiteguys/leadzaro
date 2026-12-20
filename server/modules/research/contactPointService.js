@@ -26,8 +26,11 @@ const RANK = { confirmed: 3, likely: 2, possible: 1 };
 const SOCIAL_LINK_KINDS = ['instagram', 'tiktok', 'youtube', 'linkedin', 'x', 'yelp'];
 const ORDER = ['email', 'facebook', 'instagram', 'contact_form', 'phone', 'tiktok', 'yelp', 'linktree', 'youtube', 'linkedin', 'x', 'other'];
 const SOURCE_LABELS = {
-  website: 'Their website', google_places: 'Google listing', search: 'Web search', manual: 'Added by hand', paste: 'Pasted by hand', legacy: 'On file', import: 'Imported',
+  website: 'Their website', google_places: 'Google listing', open_data: 'Public business list', search: 'Web search', manual: 'Added by hand', paste: 'Pasted by hand', legacy: 'On file', import: 'Imported',
 };
+
+// Good guesses from outside sources: never the main entry until a person says it's theirs.
+const NEEDS_A_PERSON = ['search', 'open_data'];
 
 // ------------------------------------------------------------ research results
 
@@ -88,7 +91,7 @@ async function choosePrimaries(organizationId, { transaction } = {}) {
   for (const list of Object.values(byKind)) {
     if (list.some((p) => p.isPrimary)) continue; // eslint-disable-line no-continue
     const eligible = list
-      .filter((p) => p.confidence === 'confirmed' || (p.confidence === 'likely' && p.source !== 'search'))
+      .filter((p) => p.confidence === 'confirmed' || (p.confidence === 'likely' && !NEEDS_A_PERSON.includes(p.source)))
       .filter((p) => p.verification !== 'no_mx')
       .sort((a, b) => (RANK[b.confidence] - RANK[a.confidence]) || (b.details?.preferred ? 1 : 0) - (a.details?.preferred ? 1 : 0));
     // eslint-disable-next-line no-await-in-loop
@@ -112,7 +115,7 @@ async function mirrorToOrganization(organization, point, { userId = null, byHand
       updates.email = point.value;
       detailsSource.email = byHand ? 'manual' : 'discovered';
       const type = point.source === 'website' ? 'website' : (point.source === 'paste' || point.source === 'manual' ? (point.details?.sourceType || 'other') : 'other');
-      updates.emailSources = emailSources.withSource(organization.emailSources, point.value, { type, url: point.sourceUrl || null, note: point.source === 'search' ? 'Web search result' : null }, { userId });
+      updates.emailSources = emailSources.withSource(organization.emailSources, point.value, { type, url: point.sourceUrl || null, note: NEEDS_A_PERSON.includes(point.source) ? SOURCE_LABELS[point.source] : null }, { userId });
       updates.emailDiscovery = {
         ...(organization.emailDiscovery || {}), status: 'found', email: point.value, emailSource: byHand ? 'manual' : point.source, emailSourceUrl: point.sourceUrl || null, markedNoEmail: null, summary: byHand ? 'Added by hand.' : `Confirmed from ${SOURCE_LABELS[point.source] || point.source}.`,
       };

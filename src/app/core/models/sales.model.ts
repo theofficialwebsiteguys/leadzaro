@@ -833,6 +833,11 @@ export function facebookSearchUrl(name: string, place?: string | null): string {
   return 'https://www.facebook.com/search/pages/?q=' + encodeURIComponent([name, place].filter(Boolean).join(' '));
 }
 
+/** A Google search most likely to turn up a business's Facebook or Instagram page. */
+export function findPageUrl(name: string, ...place: (string | null | undefined)[]): string {
+  return 'https://www.google.com/search?q=' + encodeURIComponent([name, ...place, '(facebook OR instagram)'].filter(Boolean).join(' '));
+}
+
 /** The next business in an outreach session (V2 Phase 3), claimed for the caller. */
 export interface SessionNext {
   opportunityId: string | null;

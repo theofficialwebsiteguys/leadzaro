@@ -6,11 +6,12 @@ import { Lead, LeadSearchResult, PlaceDetails, SearchCategory, SearchOptions, Se
 import { LeadService } from '../../core/services/lead.service';
 import { SalesService, actionKey } from '../../core/services/sales.service';
 import { SettingsService } from '../../core/services/settings.service';
-import { ContactResearch, DISCOVERY_LABELS, DISCOVERY_TONES, DiscoveryStatus, OutreachState, PossibleDuplicate, SavedSearch, facebookSearchUrl } from '../../core/models/sales.model';
+import { ContactResearch, DISCOVERY_LABELS, DISCOVERY_TONES, DiscoveryStatus, OutreachState, PossibleDuplicate, SavedSearch, findPageUrl } from '../../core/models/sales.model';
 
 const WAY_LABELS: Record<string, string> = { email: 'Email', facebook: 'Facebook', instagram: 'Instagram', contact_form: 'Contact form' };
 import { IconComponent } from '../../shared/icon/icon.component';
 import { GoogleSearchComponent } from '../../shared/google-search/google-search.component';
+import { FindContactComponent } from '../sales/shared/find-contact.component';
 import { DialogComponent } from '../../shared/dialog/dialog.component';
 import { LeadMapComponent, MapPoint } from './lead-map.component';
 import { LeadSearchStateService, RowDiscovery, SearchSelection } from './lead-search-state.service';
@@ -39,7 +40,7 @@ function writeStorage(key: string, value: string): void {
 @Component({
   selector: 'app-lead-search',
   standalone: true,
-  imports: [GoogleSearchComponent, FormsModule, IconComponent, DialogComponent, RouterLink, LeadMapComponent],
+  imports: [GoogleSearchComponent, FindContactComponent, FormsModule, IconComponent, DialogComponent, RouterLink, LeadMapComponent],
   templateUrl: './lead-search.component.html',
   styleUrl: './lead-search.component.scss',
 })
@@ -88,7 +89,6 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
   readonly bulkNotice = signal('');
   /** The inline "add a way to reach them" box for an added business research couldn't reach (ADR 0021). */
   readonly fixOpen = signal<string | null>(null);
-  readonly fixText = signal('');
   readonly fixBusy = signal(false);
   readonly fixMsg = signal('');
 
@@ -118,7 +118,7 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
 
   readonly discoveryLabels = DISCOVERY_LABELS;
   readonly discoveryTones = DISCOVERY_TONES;
-  readonly facebookSearchUrl = facebookSearchUrl;
+  readonly findPageUrl = findPageUrl;
 
   readonly territory = computed<SearchTerritory | null>(() => this.options()?.territories.find((t) => t.key === this.sel().territory) ?? null);
   readonly chosenCategories = computed<SearchCategory[]>(() => (this.options()?.categories ?? []).filter((c) => this.sel().categories.includes(c.key)));
@@ -532,20 +532,16 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
 
   openFix(lead: Lead): void {
     this.fixOpen.set(this.fixOpen() === lead.id ? null : lead.id);
-    this.fixText.set('');
     this.fixMsg.set('');
   }
 
-  /** Saves whatever ways to reach them the pasted text contains, then shows where the business stands. */
-  saveFix(lead: Lead): void {
+  /** A way to reach them was pasted in: show where the business stands now. */
+  fixSaved(lead: Lead): void {
     const id = this.opportunityFor()[lead.id];
-    if (!id || this.fixBusy() || !this.fixText().trim()) return;
+    if (!id) return;
     this.fixBusy.set(true);
     this.fixMsg.set('');
-    this.sales.pasteContactPoints(id, { text: this.fixText(), save: true }).subscribe({
-      next: () => this.refreshRow(lead, id),
-      error: (e) => { this.fixBusy.set(false); this.fixMsg.set(e.error?.message === 'Nothing to save.' ? 'Nothing in that looks like an email, a page address or a phone number.' : e.error?.message || 'Couldn’t save that. Try again.'); },
-    });
+    this.refreshRow(lead, id);
   }
 
   private refreshRow(lead: Lead, id: string, retried = false): void {
@@ -559,7 +555,7 @@ export class LeadSearchComponent implements OnInit, OnDestroy {
           return;
         }
         this.fixBusy.set(false);
-        if (st?.state === 'ready') { this.fixOpen.set(null); this.fixText.set(''); }
+        if (st?.state === 'ready') this.fixOpen.set(null);
         else this.fixMsg.set('Saved. Reach out still needs an email, a Facebook or Instagram page, or a contact form.');
       },
       error: () => { this.fixBusy.set(false); this.fixMsg.set('Saved, but couldn’t refresh. Reload to see it.'); },

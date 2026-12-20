@@ -6,7 +6,7 @@ import { IconComponent } from '../../../shared/icon/icon.component';
 import { EmailSourceComponent } from '../../../shared/email-source/email-source.component';
 import { ContactMethodsComponent } from './contact-methods.component';
 import { OpportunitiesComponent } from './opportunities.component';
-import { ContactResearch, DISCOVERY_TONES, OutreachObservation, Workspace, facebookSearchUrl } from '../../../core/models/sales.model';
+import { ContactResearch, DISCOVERY_TONES, OutreachObservation, Workspace, findPageUrl } from '../../../core/models/sales.model';
 
 const FACEBOOK_MATCH: Record<string, string> = {
   linked_from_website: 'linked from their website',
@@ -67,7 +67,7 @@ const FACEBOOK_MATCH: Record<string, string> = {
       @if (!r.email && !editingEmail() && w.permissions.editBusiness) {
         <div class="actions">
           @if (r.facebookUrl) { <a class="btn btn-outline btn-sm" [href]="r.facebookUrl" target="_blank" rel="noopener">Open Facebook ↗</a> }
-          @else { <a class="btn btn-outline btn-sm" [href]="fbSearch()" target="_blank" rel="noopener">Search Facebook ↗</a> }
+          @else { <a class="btn btn-outline btn-sm" [href]="pageSearch()" target="_blank" rel="noopener">Find their page ↗</a> }
           <button class="btn btn-primary btn-sm" (click)="startEmail('')">Add email</button>
           @if (r.status !== 'checking') { <button class="btn btn-ghost btn-sm" (click)="discover()" [disabled]="busy()">{{ r.checkedAt ? 'Research again' : 'Research' }}</button> }
           @if (r.status !== 'none_found' && r.status !== 'checking') { <button class="btn btn-ghost btn-sm" (click)="markNoEmail()" [disabled]="busy()">No email found</button> }
@@ -230,9 +230,9 @@ export class ContactResearchComponent implements OnChanges, OnDestroy {
 
   private get id(): string { return this.ws().opportunity.id; }
 
-  fbSearch(): string {
+  pageSearch(): string {
     const b = this.ws().business;
-    return facebookSearchUrl(b.name, [b.city, b.state].filter(Boolean).join(' '));
+    return findPageUrl(b.name, b.city, b.state);
   }
 
   sourceLabel(r: ContactResearch): string {

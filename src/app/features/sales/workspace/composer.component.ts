@@ -92,7 +92,9 @@ function price(cents: number | null, billing: string | null): string {
         </div>
       </div>
       }
-      @if (!recipients().length) {
+      @if (!recipients().length && waitingFor()) {
+        <p class="to-line">To <strong>{{ waitingFor() }}</strong>, once you’ve confirmed it above</p>
+      } @else if (!recipients().length) {
         <div class="alert alert-warning">There’s no {{ channel() === 'email' ? 'email address' : 'phone number' }} for this lead yet. Add one in Details first.</div>
       }
 
@@ -243,6 +245,8 @@ export class ComposerComponent implements OnInit {
   readonly courtesy = input(false);
   /** V2 Phase 4: answering a reply — sent to their address, in the same Gmail thread. */
   readonly replyTo = input<{ activityId: string; to: string | null } | null>(null);
+  /** An address research found that nobody has confirmed yet (Reach out asks above the message). */
+  readonly waitingFor = input<string | null>(null);
   readonly sent = output<Workspace | null>();
   readonly closed = output<void>();
   /** V2: the per-channel versions of a fresh intro draft (Facebook, Instagram, contact form). */
@@ -340,6 +344,12 @@ export class ComposerComponent implements OnInit {
     (kit?.portfolio || []).forEach((pf, i) => items.push({ key: `pf-${i}`, label: `Portfolio: ${pf.label}`, text: `${pf.label}: ${pf.url}` }));
     (kit?.objections || []).forEach((ob, i) => items.push({ key: `ob-${i}`, label: `Answer: ${ob.objection}`, text: ob.response }));
     return items;
+  });
+
+  /** The address was just confirmed or set aside (Reach out): follow it, without touching the message. */
+  private readonly recipientEffect = effect(() => {
+    const list = this.recipients();
+    if (!list.some((r) => r.value === this.recipient)) this.recipient = list[0]?.value ?? '';
   });
 
   private get draftKey(): string { return `lz.draft.${this.ws().opportunity.id}.${this.channel()}`; }

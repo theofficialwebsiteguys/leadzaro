@@ -29,7 +29,7 @@ const {
  * Nothing here ever guesses an address.
  *
  * Since Leadzaro V2 (ADR 0019) the automated check is the research engine in
- * modules/research (website crawl, web search, confidence, ContactPoints).
+ * modules/research (website crawl, public business list, confidence, ContactPoints).
  * discover() below is the original engine, kept for the research benchmark.
  */
 
@@ -313,7 +313,7 @@ function cachedForPlace(placeId) {
  * listing so saving it reuses the work instead of paying for it twice.
  */
 async function discoverForSearchResult({
-  placeId, website, name, city = null, state = null, phone = null, agencyId, userId = null, force = false,
+  placeId, website, name, city = null, state = null, phone = null, position = null, force = false,
 }) {
   if (!placeId || String(placeId).length > 255) throw invalid('Missing listing id');
   if (!force) {
@@ -323,8 +323,8 @@ async function discoverForSearchResult({
   // eslint-disable-next-line global-require
   const research = require('../research/researchService');
   const { result, legacy } = await research.researchFacts({
-    name, city, state, website, phone,
-  }, { agencyId, userId });
+    name, city, state, website, phone, position,
+  });
   if (resultCache.size > 1000) resultCache.delete(resultCache.keys().next().value);
   resultCache.set(placeId, { result: legacy, raw: result, expiresAt: Date.now() + RESULT_TTL });
   return legacy;

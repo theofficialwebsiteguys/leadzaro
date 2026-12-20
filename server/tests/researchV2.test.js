@@ -47,24 +47,24 @@ beforeAll(async () => {
 describe('Budget guard on paid calls', () => {
   test('a monthly provider budget stops further calls and nothing is recorded for the refused one', async () => {
     const org = await createOrganization(sequelize.models, { type: 'agency' });
-    await org.update({ settings: { budgets: { monthly: { brave: 0.01 }, daily: 1, perBusiness: 1 } } });
-    const spend = usage.spenderFor({ agencyOrganizationId: org.id });
-    expect(await spend('brave', 'web_search', 5000)).toBe(true);
-    expect(await spend('brave', 'web_search', 5000)).toBe(true);
-    expect(await spend('brave', 'web_search', 5000)).toBe(false); // $0.015 > $0.01
+    await org.update({ settings: { budgets: { monthly: { anthropic: 0.01 }, daily: 1, perBusiness: 1 } } });
+    const spend = async () => (await usage.reserve({ agencyOrganizationId: org.id, provider: 'anthropic', operation: 'draft', costMicros: 5000 })).ok;
+    expect(await spend()).toBe(true);
+    expect(await spend()).toBe(true);
+    expect(await spend()).toBe(false); // $0.015 > $0.01
     expect(await ApiUsageEvent.count({ where: { agencyOrganizationId: org.id } })).toBe(2);
   });
 
   test('the per-business budget applies per research run, and the daily budget across providers', async () => {
     const org = await createOrganization(sequelize.models, { type: 'agency' });
-    await org.update({ settings: { budgets: { monthly: { brave: 5, serper: 5 }, daily: 0.012, perBusiness: 0.006 } } });
+    await org.update({ settings: { budgets: { monthly: { anthropic: 5, email_verify: 5 }, daily: 0.012, perBusiness: 0.006 } } });
     const runA = '00000000-0000-4000-8000-00000000000a';
     const runB = '00000000-0000-4000-8000-00000000000b';
-    expect((await usage.reserve({ agencyOrganizationId: org.id, provider: 'brave', operation: 'web_search', costMicros: 5000, researchRunId: runA })).ok).toBe(true);
-    const second = await usage.reserve({ agencyOrganizationId: org.id, provider: 'brave', operation: 'web_search', costMicros: 5000, researchRunId: runA });
+    expect((await usage.reserve({ agencyOrganizationId: org.id, provider: 'anthropic', operation: 'draft', costMicros: 5000, researchRunId: runA })).ok).toBe(true);
+    const second = await usage.reserve({ agencyOrganizationId: org.id, provider: 'anthropic', operation: 'draft', costMicros: 5000, researchRunId: runA });
     expect(second).toMatchObject({ ok: false, reason: 'per_business' });
-    expect((await usage.reserve({ agencyOrganizationId: org.id, provider: 'serper', operation: 'web_search', costMicros: 5000, researchRunId: runB })).ok).toBe(true);
-    const third = await usage.reserve({ agencyOrganizationId: org.id, provider: 'brave', operation: 'web_search', costMicros: 5000, researchRunId: '00000000-0000-4000-8000-00000000000c' });
+    expect((await usage.reserve({ agencyOrganizationId: org.id, provider: 'email_verify', operation: 'check', costMicros: 5000, researchRunId: runB })).ok).toBe(true);
+    const third = await usage.reserve({ agencyOrganizationId: org.id, provider: 'anthropic', operation: 'draft', costMicros: 5000, researchRunId: '00000000-0000-4000-8000-00000000000c' });
     expect(third).toMatchObject({ ok: false, reason: 'daily' });
   });
 
@@ -132,7 +132,7 @@ describe('Usage and saved searches: permissions', () => {
   test('usage needs integrations.manage', async () => {
     await people.sales.call('get', '/sales/research/usage').expect(403);
     const res = await people.admin.call('get', '/sales/research/usage').expect(200);
-    expect(res.body.data.providers.some((p) => p.provider === 'brave')).toBe(true);
+    expect(res.body.data.providers.some((p) => p.provider === 'anthropic')).toBe(true);
   });
 
   test('a saved search is visible to the agency, removable only by its owner or a workspace manager', async () => {

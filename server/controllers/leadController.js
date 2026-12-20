@@ -8,6 +8,7 @@ const contactDiscovery = require('../modules/sales/contactDiscoveryService');
 const { Lead, SavedLead } = require('../models');
 const { annotateSearchResults } = require('../modules/sales/leadIntakeService');
 const discovery = require('../modules/research/discoveryService');
+const openPlaces = require('../modules/research/openPlacesService');
 const { success, notFound } = require('../utils/response');
 const { getPagination, formatPaginatedResponse } = require('../utils/pagination');
 const { Op } = require('sequelize');
@@ -71,6 +72,8 @@ async function guidedSearch(req, res, next) {
       maxQueries: MAX_QUERIES,
       depth: b.depth,
     });
+    // Gets the public business list ready for this area, so research on these results doesn't wait for it.
+    if (results.source !== 'demo') openPlaces.preload(results.items);
     const agencyId = req.context.organization.id;
     const savedSearchId = await discovery.noteRun(agencyId, b.savedSearchId);
     const enriched = await annotateSearchResults(agencyId, withoutPhones(req, results.items), req.user.id);
@@ -95,8 +98,7 @@ async function discoverEmail(req, res, next) {
       city: b.city ? String(b.city).slice(0, 100) : null,
       state: b.state ? String(b.state).slice(0, 100) : null,
       phone: b.phone ? String(b.phone).slice(0, 50) : null,
-      agencyId: req.context.organization.id,
-      userId: req.user.id,
+      position: b.latitude != null && b.longitude != null ? { lat: Number(b.latitude), lng: Number(b.longitude) } : null,
       force: Boolean(b.force),
     });
     return success(res, { discovery: { ...result, statusLabel: contactDiscovery.STATUS_LABELS[result.status] } });

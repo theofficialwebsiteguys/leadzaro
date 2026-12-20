@@ -43,6 +43,8 @@
     "fast-xml-parser": "^5.11.1",
     "googleapis": "^173.0.0",
     "helmet": "^7.1.0",
+    "hyparquet": "^1.35.2",
+    "hyparquet-compressors": "^1.1.5",
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.2.0",
     "nodemailer": "^7.0.13",

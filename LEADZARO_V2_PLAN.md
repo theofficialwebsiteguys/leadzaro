@@ -440,13 +440,13 @@ node server/scripts/researchBenchmark.js --sample tmp/research-benchmark/sample-
 - [x] `ApiUsageEvents` ledger + budget guard (budgets are overridable per agency in `Organization.settings.budgets`; there is no settings screen yet, which comes with the Phase 3 admin menu)
 - [x] `ContactPoints` table + backfill from Organization email/facebookUrl/socialLinks/phone
 - [x] Crawler v2: cheerio, wider page selection, JSON-LD, all social links, contact forms, obfuscations, site signals, robots.txt, honest user agent. Sitemap reading is **not** done; common paths are guessed instead (/contact, /about, /privacy-policy…).
-- [x] Search adapter: Brave/Serper, with a disabled mode, gap-only queries, snippet extraction
+- [x] ~~Search adapter: Brave/Serper~~ replaced by the free public business list (ADR 0023)
 - [x] Identity matching with confirmed/likely/possible + one-click confirm
 - [x] Paste-anything parser
 - [x] Places: phone in the Text Search mask, pagination ("Show more results", up to 3 pages), `SavedSearches`/`DiscoveredPlaces` + "continue" (seen markers, hide seen, "Not a fit"). The Details calls stay only for the expanded row (opening hours); the phone no longer needs one.
 - [x] Existing screens show contact methods with confidence + research progress
 - [x] Gate: benchmark rerun shows improvement (40% → 51% contactable, website-only; no search key yet); costs logged
-- [ ] **User:** create a Brave Search API key (optionally Serper) → run the bake-off
+- [x] ~~**User:** create a Brave Search API key~~ not needed (ADR 0023)
 
 **Phase 1 completion note (2026-12-11).** The engine is live behind the existing screens.
 
@@ -702,6 +702,17 @@ User feedback: the AI chose its own reasoning, usually technical and about load 
 - [x] **Reason picker** in Reach out, Follow-ups and the business page: found in research, angles for the type of business, or your own words. Picking one rewrites every message around it.
 - [x] **The app picks the starting reason** with fixed rules; the AI only words it. Follow-ups start on a reason not used yet.
 - [x] `outreachReasons.test.js`: 11 tests. Checked in a browser on a throwaway database, including phone width, with email off.
+
+### Public business list instead of web search (2026-12-20, ADR 0023)
+
+User request: no cost, within terms, and contact details found before go-live rather than searched for by hand. Wherever this plan mentions Brave or Serper, this section replaces it.
+
+- [x] **Free list (Overture Maps)** copied by map area the first time it's searched, in a separate process; refreshed weekly, size capped.
+- [x] **Research uses it for what's missing:** Facebook, Instagram, email, or a website Google doesn't list. Findings are "likely" or "possible", never "confirmed".
+- [x] **Reach out asks "Is this theirs?"** on the spot: "Yes, use it" makes it the contact, "Not theirs" removes it for good.
+- [x] **"Find their page"** (Google search in the person's browser, then paste) in Find, Reach out and the business page.
+- [x] **Nightly catch-up** for open businesses with no way to reach them.
+- [x] `openPlaces.test.js`. Checked in a browser on a throwaway database, including phone width, with email off.
 
 ### Phase 6 — Optional (only if the data justifies it)
 - [ ] Playwright rendering · paid verification at discovery · Meta inbound sync · Gmail Pub/Sub · website previews · separate sending domain

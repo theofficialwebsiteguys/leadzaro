@@ -29,7 +29,7 @@ export interface WorkspaceSettings {
 export type ConnectionState = 'connected' | 'test' | 'attention' | 'not_connected';
 
 export interface IntegrationItem {
-  key: 'stripe' | 'email' | 'twilio' | 'namecheap' | 'google_places';
+  key: 'stripe' | 'email' | 'twilio' | 'namecheap' | 'google_places' | 'business_list';
   name: string;
   scope: 'workspace' | 'personal';
   purpose: string;

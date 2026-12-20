@@ -1,7 +1,7 @@
 const { DataTypes } = require('sequelize');
 
 const KINDS = ['email', 'phone', 'facebook', 'instagram', 'tiktok', 'youtube', 'linkedin', 'x', 'yelp', 'linktree', 'contact_form', 'other'];
-const SOURCES = ['website', 'google_places', 'search', 'manual', 'paste', 'legacy', 'import'];
+const SOURCES = ['website', 'google_places', 'open_data', 'search', 'manual', 'paste', 'legacy', 'import'];
 const CONFIDENCE = ['confirmed', 'likely', 'possible'];
 const VERIFICATION = ['unverified', 'mx_ok', 'no_mx', 'deliverable', 'risky', 'undeliverable', 'bounced'];
 const STATUSES = ['active', 'rejected', 'bounced', 'opted_out'];

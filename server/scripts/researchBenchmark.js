@@ -66,19 +66,18 @@ const ENGINES = {
 };
 
 /**
- * The V2 research engine (plan §5). Web search runs only when a provider key
- * is set; choose one with --search brave|serper. "Found" means confirmed or
- * likely; possible matches are counted as "to review".
+ * The V2 research engine (plan §5), with the public business list for the
+ * areas already loaded in this database (ADR 0023). "Found" means confirmed
+ * or likely; possible matches are counted as "to review".
  */
 async function v2(biz) {
   // eslint-disable-next-line global-require
   const { researchBusiness } = require('../modules/research/researchEngine');
   // eslint-disable-next-line global-require
-  const { getSearchProvider } = require('../core/integrations/search/searchAdapter');
-  const search = getSearchProvider(arg('search'));
+  const { lookup } = require('../modules/research/openPlacesService');
   const r = await researchBusiness({
     name: biz.name, city: biz.city, state: biz.state, website: biz.website, phone: biz.phone || null,
-  }, { search, spend: async () => true });
+  }, { lookup });
   const sure = (kind) => r.candidates.filter((c) => c.kind === kind && ['confirmed', 'likely'].includes(c.confidence) && !c.details?.noMx).map((c) => c.url || c.value);
   const unsure = (kind) => r.candidates.filter((c) => c.kind === kind && c.confidence === 'possible').map((c) => c.url || c.value);
   return {
@@ -91,8 +90,7 @@ async function v2(biz) {
     websiteStatus: r.website.status === 'ok' ? 'ok' : ({ none: 'none', social_only: 'social_only' }[r.website.status] || 'failed'),
     failureKind: r.website.status === 'blocked' ? 'blocked' : (r.website.errorKind || null),
     pagesChecked: r.website.pagesChecked || 0,
-    searchQueries: r.outcome.queries,
-    costMicros: r.costMicros,
+    onList: r.onList,
     steps: r.steps.map((s) => `${s.key}:${s.status}`),
   };
 }

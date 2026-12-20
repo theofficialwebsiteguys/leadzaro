@@ -32,7 +32,7 @@ export class LeadService {
   /** Checks one search result's website for a public email (cached per listing on the server). */
   discoverEmail(lead: Lead, force = false): Observable<{ data: { discovery: SearchDiscovery } }> {
     return this.http.post<{ data: { discovery: SearchDiscovery } }>('/api/leads/discover-email', {
-      placeId: lead.googlePlaceId || lead.id, website: lead.website || null, name: lead.name, city: lead.city || null, state: lead.state || null, phone: lead.phone || null, force,
+      placeId: lead.googlePlaceId || lead.id, website: lead.website || null, name: lead.name, city: lead.city || null, state: lead.state || null, phone: lead.phone || null, latitude: lead.latitude ?? null, longitude: lead.longitude ?? null, force,
     });
   }
 

@@ -34,7 +34,7 @@ const PASTE_SOURCES: { key: string; label: string }[] = [
 
       @if (pasting()) {
         <div class="paste">
-          <textarea class="form-control" rows="4" [(ngModel)]="pasteText" placeholder="Paste their Facebook About section, a Yelp page, an email signature…" aria-label="Text to read"></textarea>
+          <textarea class="form-control" rows="4" [(ngModel)]="pasteText" placeholder="Paste a page link, their Facebook About section, an email signature…" aria-label="Text to read"></textarea>
           @if (!found()) {
             <div class="actions"><button class="btn btn-primary btn-sm" (click)="readPaste()" [disabled]="busy() || !pasteText.trim()">Read it</button></div>
           } @else if (!found()!.length) {
@@ -75,7 +75,7 @@ const PASTE_SOURCES: { key: string; label: string }[] = [
                 <span [class]="'tag ' + tone(p.confidence)">{{ confidenceLabel(p) }}</span>
                 <span class="note">{{ p.sourceLabel }}@if (p.sourceUrl && safe(p.sourceUrl)) { · <a [href]="p.sourceUrl" target="_blank" rel="noopener">{{ host(p.sourceUrl) }} ↗</a> }@if (p.verification === 'no_mx') { · domain takes no email } @if (p.hasCaptcha) { · has a CAPTCHA }</span>
               </div>
-              @if (p.evidence && p.confidence !== 'confirmed') { <p class="evidence">“{{ p.evidence }}”</p> }
+              @if (p.evidence && p.confidence !== 'confirmed') { <p class="evidence">{{ p.source === 'open_data' ? p.evidence : '“' + p.evidence + '”' }}</p> }
               @if (canEdit()) {
                 <div class="actions">
                   @if (!p.confirmed && p.confidence !== 'confirmed') { <button class="btn btn-outline btn-xs" (click)="review(p, 'confirm')" [disabled]="busy()">Theirs</button> }
@@ -99,7 +99,7 @@ const PASTE_SOURCES: { key: string; label: string }[] = [
       @if (run(); as r) {
         <details class="checked"><summary>What was checked @if (r.finishedAt) { · {{ when(r.finishedAt) }} }</summary>
           @for (s of r.steps; track $index) { <p class="note">{{ s.summary }}</p> }
-          @if (r.cost > 0) { <p class="note">Search cost: \${{ r.cost.toFixed(3) }}</p> }
+          @if (r.cost > 0) { <p class="note">AI cost: \${{ r.cost.toFixed(3) }}</p> }
         </details>
       }
       @if (error()) { <div class="alert alert-error">{{ error() }}</div> }
